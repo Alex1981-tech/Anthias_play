@@ -1,0 +1,1507 @@
+import React, { useEffect, useState, useCallback, useRef } from 'react'
+import { useParams, useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import {
+  FaArrowLeft,
+  FaSyncAlt,
+  FaPowerOff,
+  FaDownload,
+  FaDesktop,
+  FaMemory,
+  FaHdd,
+  FaClock,
+  FaMicrochip,
+  FaNetworkWired,
+  FaCamera,
+  FaExpand,
+  FaGlobe,
+  FaVideo,
+  FaImage,
+  FaPlay,
+  FaFile,
+  FaEdit,
+  FaTrash,
+  FaPlus,
+  FaToggleOn,
+  FaToggleOff,
+  FaExternalLinkAlt,
+  FaChevronDown,
+  FaChevronRight,
+} from 'react-icons/fa'
+import Swal from 'sweetalert2'
+import { players as playersApi, media as mediaApi } from '@/services/api'
+import type { Player, PlayerInfo, PlayerAsset, MediaFile } from '@/types'
+
+const getAssetTypeIcon = (mimetype: string) => {
+  if (!mimetype) return <FaFile />
+  const mt = mimetype.toLowerCase()
+  if (mt === 'webpage' || mt === 'web') return <FaGlobe />
+  if (mt === 'video') return <FaVideo />
+  if (mt === 'image') return <FaImage />
+  if (mt === 'streaming' || mt === 'youtube_asset' || mt === 'youtube') return <FaPlay />
+  return <FaFile />
+}
+
+const formatAssetDate = (iso: string) => {
+  if (!iso || iso === '' || iso === '0') return '--'
+  try {
+    const d = new Date(iso)
+    if (isNaN(d.getTime())) return iso
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  } catch {
+    return iso
+  }
+}
+
+const formatDuration = (val: number | string, t: (key: string) => string) => {
+  const sec = typeof val === 'string' ? parseFloat(val) : val
+  if (!sec && sec !== 0) return '--'
+  if (sec === 0) return `0 ${t('assets.seconds')}`
+  if (sec < 60) return `${sec} ${t('assets.seconds')}`
+  const min = Math.floor(sec / 60)
+  const remSec = sec % 60
+  return remSec > 0
+    ? `${min} ${t('assets.minutes')} ${remSec} ${t('assets.seconds')}`
+    : `${min} ${t('assets.minutes')}`
+}
+
+const toDatePart = (iso: string) => {
+  if (!iso || iso === '' || iso === '0') return ''
+  try {
+    const d = new Date(iso)
+    if (isNaN(d.getTime())) return ''
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  } catch {
+    return ''
+  }
+}
+
+const toTimePart = (iso: string) => {
+  if (!iso || iso === '' || iso === '0') return ''
+  try {
+    const d = new Date(iso)
+    if (isNaN(d.getTime())) return ''
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  } catch {
+    return ''
+  }
+}
+
+const combineDatetime = (datePart: string, timePart: string): string => {
+  if (!datePart) return ''
+  const time = timePart || '00:00'
+  return new Date(`${datePart}T${time}`).toISOString()
+}
+
+const getMimetypeLabel = (mimetype: string): string => {
+  if (!mimetype) return 'other'
+  const mt = mimetype.toLowerCase()
+  if (mt === 'webpage' || mt === 'web') return 'webpage'
+  if (mt === 'video') return 'video'
+  if (mt === 'image') return 'image'
+  if (mt === 'streaming' || mt === 'youtube_asset' || mt === 'youtube') return 'streaming'
+  return mimetype
+}
+
+const computeEndDate = (startDate: string, startTime: string, playFor: string): { date: string; time: string } => {
+  if (!startDate || playFor === 'manual') return { date: '', time: '' }
+  const start = new Date(`${startDate}T${startTime || '00:00'}`)
+  if (isNaN(start.getTime())) return { date: '', time: '' }
+  const end = new Date(start)
+  switch (playFor) {
+    case 'day': end.setDate(end.getDate() + 1); break
+    case 'week': end.setDate(end.getDate() + 7); break
+    case 'month': end.setMonth(end.getMonth() + 1); break
+    case 'year': end.setFullYear(end.getFullYear() + 1); break
+    case 'forever': end.setFullYear(9999, 0, 1); end.setHours(0, 0, 0, 0); break
+  }
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return {
+    date: `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`,
+    time: `${pad(end.getHours())}:${pad(end.getMinutes())}`,
+  }
+}
+
+const PlayerDetail: React.FC = () => {
+  const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
+  const { t } = useTranslation()
+
+  const [player, setPlayer] = useState<Player | null>(null)
+  const [info, setInfo] = useState<PlayerInfo | null>(null)
+  const [assets, setAssets] = useState<PlayerAsset[]>([])
+  const [loading, setLoading] = useState(true)
+  const [infoLoading, setInfoLoading] = useState(false)
+  const [assetsLoading, setAssetsLoading] = useState(false)
+  const [togglingAssetId, setTogglingAssetId] = useState<string | null>(null)
+  const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null)
+  const [screenshotLoading, setScreenshotLoading] = useState(false)
+  const [screenshotFullscreen, setScreenshotFullscreen] = useState(false)
+
+  // Edit modal state
+  const [editAsset, setEditAsset] = useState<PlayerAsset | null>(null)
+  const [editForm, setEditForm] = useState({
+    name: '',
+    uri: '',
+    mimetype: '',
+    startDateDate: '',
+    startDateTime: '',
+    endDateDate: '',
+    endDateTime: '',
+    duration: '',
+    nocache: false,
+    playFor: 'manual',
+  })
+  const [showAdvanced, setShowAdvanced] = useState(false)
+
+  // Content picker modal state
+  const [showContentModal, setShowContentModal] = useState(false)
+  const [contentFiles, setContentFiles] = useState<MediaFile[]>([])
+  const [contentLoading, setContentLoading] = useState(false)
+  const [deployingId, setDeployingId] = useState<string | null>(null)
+
+  // Asset preview state
+  const [previewAsset, setPreviewAsset] = useState<PlayerAsset | null>(null)
+  const [hoveredAsset, setHoveredAsset] = useState<PlayerAsset | null>(null)
+  const [hoverRect, setHoverRect] = useState<DOMRect | null>(null)
+  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Media library (loaded once for thumbnail matching)
+  const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([])
+
+  const findMediaFile = useCallback((asset: PlayerAsset): MediaFile | null => {
+    if (!mediaFiles.length) return null
+    return mediaFiles.find(f => f.name === asset.name) || null
+  }, [mediaFiles])
+
+  const getAssetPreviewUrl = useCallback((asset: PlayerAsset): string | null => {
+    if (asset.mimetype === 'webpage') return asset.uri
+    const mf = findMediaFile(asset)
+    if (mf && mf.url) return mf.url
+    return null
+  }, [findMediaFile])
+
+  const loadAssets = useCallback(async () => {
+    if (!id) return
+    setAssetsLoading(true)
+    try {
+      const assetsData = await playersApi.getAssets(id)
+      setAssets(Array.isArray(assetsData) ? assetsData : [])
+    } catch {
+      // Assets may not be available if player is offline
+    } finally {
+      setAssetsLoading(false)
+    }
+  }, [id])
+
+  useEffect(() => {
+    if (!id) return
+    const loadPlayer = async () => {
+      setLoading(true)
+      try {
+        const playerData = await playersApi.get(id)
+        setPlayer(playerData)
+      } catch (error) {
+        Swal.fire({
+          icon: 'error',
+          title: t('common.error'),
+          text: String(error),
+        })
+      } finally {
+        setLoading(false)
+      }
+    }
+    loadPlayer()
+  }, [id, t])
+
+  useEffect(() => {
+    if (!id || !player) return
+    const loadInfo = async () => {
+      setInfoLoading(true)
+      try {
+        const infoData = await playersApi.getInfo(id)
+        setInfo(infoData)
+      } catch {
+        // Info may not be available if player is offline
+      } finally {
+        setInfoLoading(false)
+      }
+    }
+    loadInfo()
+    loadAssets()
+    // Auto-request screenshot on page load
+    if (player.is_online) {
+      const loadScreenshot = async () => {
+        setScreenshotLoading(true)
+        try {
+          const url = await playersApi.getScreenshot(id)
+          setScreenshotUrl(url)
+        } catch {
+          // Screenshot may not be available
+        } finally {
+          setScreenshotLoading(false)
+        }
+      }
+      loadScreenshot()
+    }
+    // Cleanup blob URL on unmount or re-render
+    return () => {
+      setScreenshotUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev)
+        return ''
+      })
+    }
+  }, [id, player, loadAssets])
+
+  // Load media library for thumbnails
+  useEffect(() => {
+    mediaApi.list().then(files => setMediaFiles(files)).catch(() => {})
+  }, [])
+
+  // Close preview modal on Escape
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (previewAsset) setPreviewAsset(null)
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [previewAsset])
+
+  const handleReboot = async () => {
+    if (!id) return
+    const result = await Swal.fire({
+      title: t('players.reboot'),
+      text: `${t('common.confirm')}: ${player?.name}?`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: t('players.reboot'),
+      cancelButtonText: t('common.cancel'),
+    })
+    if (result.isConfirmed) {
+      try {
+        await playersApi.reboot(id)
+        Swal.fire({ icon: 'success', title: t('common.success'), timer: 1500, showConfirmButton: false })
+      } catch {
+        Swal.fire({ icon: 'error', title: t('common.error') })
+      }
+    }
+  }
+
+  const handleShutdown = async () => {
+    if (!id) return
+    const result = await Swal.fire({
+      title: t('players.shutdown'),
+      text: `${t('common.confirm')}: ${player?.name}?`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: t('players.shutdown'),
+      cancelButtonText: t('common.cancel'),
+    })
+    if (result.isConfirmed) {
+      try {
+        await playersApi.shutdown(id)
+        Swal.fire({ icon: 'success', title: t('common.success'), timer: 1500, showConfirmButton: false })
+      } catch {
+        Swal.fire({ icon: 'error', title: t('common.error') })
+      }
+    }
+  }
+
+  const handleScreenshot = async () => {
+    if (!id) return
+    setScreenshotLoading(true)
+    try {
+      if (screenshotUrl) URL.revokeObjectURL(screenshotUrl)
+      const url = await playersApi.getScreenshot(id)
+      setScreenshotUrl(url)
+    } catch {
+      Swal.fire({ icon: 'error', title: t('common.error'), text: t('players.screenshotError') })
+    } finally {
+      setScreenshotLoading(false)
+    }
+  }
+
+  const handleBackup = async () => {
+    if (!id) return
+    try {
+      const blob = await playersApi.backup(id)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${player?.name || 'player'}-backup.tar.gz`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    } catch {
+      Swal.fire({ icon: 'error', title: t('common.error') })
+    }
+  }
+
+  // Asset toggle enabled/disabled (optimistic UI like Anthias Player)
+  const handleToggleAsset = async (asset: PlayerAsset) => {
+    if (!id || togglingAssetId) return
+    const newEnabled = asset.is_enabled ? 0 : 1
+    const newActive = !!newEnabled
+    setTogglingAssetId(asset.asset_id)
+    // Optimistic update: toggle is_enabled + is_active immediately
+    setAssets(prev => prev.map(a =>
+      a.asset_id === asset.asset_id ? { ...a, is_enabled: newEnabled, is_active: newActive } : a
+    ))
+    try {
+      await playersApi.updateAsset(id, asset.asset_id, { is_enabled: newEnabled } as any)
+      // Silent refresh — update from server without showing spinner
+      const freshAssets = await playersApi.getAssets(id)
+      setAssets(Array.isArray(freshAssets) ? freshAssets : [])
+    } catch {
+      // Revert on error
+      setAssets(prev => prev.map(a =>
+        a.asset_id === asset.asset_id ? { ...a, is_enabled: asset.is_enabled, is_active: asset.is_active } : a
+      ))
+      Swal.fire({ icon: 'error', title: t('assets.updateFailed') })
+    } finally {
+      setTogglingAssetId(null)
+    }
+  }
+
+  // Asset delete
+  const handleDeleteAsset = async (asset: PlayerAsset) => {
+    if (!id) return
+    const result = await Swal.fire({
+      title: t('assets.deleteAsset'),
+      text: t('assets.confirmDelete'),
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: t('common.delete'),
+      cancelButtonText: t('common.cancel'),
+    })
+    if (result.isConfirmed) {
+      try {
+        await playersApi.deleteAsset(id, asset.asset_id)
+        Swal.fire({ icon: 'success', title: t('assets.deleted'), timer: 1500, showConfirmButton: false })
+        loadAssets()
+      } catch {
+        Swal.fire({ icon: 'error', title: t('assets.deleteFailed') })
+      }
+    }
+  }
+
+  // Open edit modal
+  const handleOpenEdit = (asset: PlayerAsset) => {
+    setEditAsset(asset)
+    setEditForm({
+      name: asset.name || '',
+      uri: asset.uri || '',
+      mimetype: asset.mimetype || '',
+      startDateDate: toDatePart(asset.start_date),
+      startDateTime: toTimePart(asset.start_date),
+      endDateDate: toDatePart(asset.end_date),
+      endDateTime: toTimePart(asset.end_date),
+      duration: String(typeof asset.duration === 'number' ? asset.duration : 0),
+      nocache: !!asset.nocache,
+      playFor: 'manual',
+    })
+    setShowAdvanced(false)
+  }
+
+  // Handle playFor change
+  const handlePlayForChange = (value: string) => {
+    const newForm = { ...editForm, playFor: value }
+    if (value !== 'manual') {
+      const end = computeEndDate(newForm.startDateDate, newForm.startDateTime, value)
+      newForm.endDateDate = end.date
+      newForm.endDateTime = end.time
+    }
+    setEditForm(newForm)
+  }
+
+  // Save edit
+  const handleSaveEdit = async () => {
+    if (!id || !editAsset) return
+    const updateData: Record<string, any> = {
+      name: editForm.name,
+      nocache: editForm.nocache ? 1 : 0,
+    }
+    if (editForm.startDateDate) {
+      updateData.start_date = combineDatetime(editForm.startDateDate, editForm.startDateTime)
+    }
+    if (editForm.endDateDate) {
+      updateData.end_date = combineDatetime(editForm.endDateDate, editForm.endDateTime)
+    }
+    const sec = parseInt(editForm.duration, 10)
+    if (!isNaN(sec)) {
+      updateData.duration = sec
+    }
+    try {
+      await playersApi.updateAsset(id, editAsset.asset_id, updateData as any)
+      Swal.fire({ icon: 'success', title: t('assets.updated'), timer: 1500, showConfirmButton: false })
+      setEditAsset(null)
+      loadAssets()
+    } catch {
+      Swal.fire({ icon: 'error', title: t('assets.updateFailed') })
+    }
+  }
+
+  // Open content picker
+  const handleOpenContentPicker = async () => {
+    setShowContentModal(true)
+    setContentLoading(true)
+    try {
+      const files = await mediaApi.list()
+      setContentFiles(files)
+    } catch {
+      setContentFiles([])
+    } finally {
+      setContentLoading(false)
+    }
+  }
+
+  // Deploy content to player
+  const handleDeployContent = async (file: MediaFile) => {
+    if (!id) return
+    const result = await Swal.fire({
+      title: t('assets.selectContent'),
+      text: `${file.name}`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
+    })
+    if (result.isConfirmed) {
+      setDeployingId(file.id)
+      setShowContentModal(false)
+      Swal.fire({
+        title: t('assets.deploying'),
+        html: `<b>${file.name}</b>`,
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        didOpen: () => { Swal.showLoading() },
+      })
+      try {
+        await playersApi.deployContent(id, file.id)
+        await loadAssets()
+        Swal.fire({ icon: 'success', title: t('assets.deployed'), timer: 1500, showConfirmButton: false })
+      } catch {
+        Swal.fire({ icon: 'error', title: t('assets.deployFailed') })
+      } finally {
+        setDeployingId(null)
+      }
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="fm-loading">
+        <div className="spinner" />
+      </div>
+    )
+  }
+
+  if (!player) {
+    return (
+      <div className="fm-empty-state">
+        <div className="empty-icon">
+          <FaDesktop />
+        </div>
+        <h3 className="empty-title">{t('common.error')}</h3>
+      </div>
+    )
+  }
+
+  const group = player.group_detail || player.group
+  const activeAssets = assets.filter(a => a.is_active)
+  const inactiveAssets = assets.filter(a => !a.is_active)
+
+  const formatMemory = (mib: number) => {
+    if (mib >= 1024) return `${(mib / 1024).toFixed(1)} GB`
+    return `${mib} MB`
+  }
+
+  const getContentIcon = (fileType: string) => {
+    if (fileType === 'image') return <FaImage className="me-2 text-success" />
+    if (fileType === 'video') return <FaVideo className="me-2 text-primary" />
+    if (fileType === 'web') return <FaGlobe className="me-2 text-info" />
+    return <FaFile className="me-2 text-secondary" />
+  }
+
+  const renderAssetsTable = (assetList: PlayerAsset[], title: string) => (
+    <div className="fm-card fm-card-accent-purple mb-3">
+      <div className="fm-card-header d-flex justify-content-between align-items-center">
+        <h5 className="card-title mb-0">
+          {title}
+          <span className="badge bg-secondary ms-2">{assetList.length}</span>
+        </h5>
+        {title === t('assets.activeAssets') && (
+          <button
+            className="fm-btn-primary fm-btn-sm"
+            onClick={handleOpenContentPicker}
+            disabled={!player.is_online}
+          >
+            <FaPlus className="me-1" />
+            {t('assets.addFromContent')}
+          </button>
+        )}
+      </div>
+      <div className="fm-card-body p-0">
+        {assetList.length > 0 ? (
+          <div className="table-responsive">
+          <table className="fm-table" style={{ tableLayout: 'fixed', width: '100%' }}>
+            <colgroup>
+              <col style={{ width: '30%' }} />
+              <col style={{ width: '17%' }} />
+              <col style={{ width: '17%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '14%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>{t('assets.name')}</th>
+                <th>{t('assets.startDate')}</th>
+                <th>{t('assets.endDate')}</th>
+                <th>{t('assets.duration')}</th>
+                <th>{t('assets.activity')}</th>
+                <th>{t('assets.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {assetList.map((asset) => (
+                <tr key={asset.asset_id}>
+                  <td>
+                    <div
+                      className="d-flex align-items-center gap-2"
+                      style={{ overflow: 'hidden', cursor: 'pointer' }}
+                      onClick={() => setPreviewAsset(asset)}
+                      onMouseEnter={(e) => {
+                        if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current)
+                        setHoveredAsset(asset)
+                        setHoverRect(e.currentTarget.getBoundingClientRect())
+                      }}
+                      onMouseLeave={() => {
+                        hoverTimeoutRef.current = setTimeout(() => setHoveredAsset(null), 200)
+                      }}
+                    >
+                      <span className="text-muted flex-shrink-0" style={{ fontSize: '14px' }}>
+                        {getAssetTypeIcon(asset.mimetype)}
+                      </span>
+                      <span
+                        className="fw-semibold text-truncate"
+                        style={{ textDecoration: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: '3px' }}
+                      >
+                        {asset.name || 'Untitled'}
+                      </span>
+                    </div>
+                  </td>
+                  <td className="text-nowrap"><small>{formatAssetDate(asset.start_date)}</small></td>
+                  <td className="text-nowrap"><small>{formatAssetDate(asset.end_date)}</small></td>
+                  <td className="text-nowrap"><small>{formatDuration(asset.duration, t)}</small></td>
+                  <td>
+                    <button
+                      className="btn btn-sm p-0 border-0"
+                      onClick={() => handleToggleAsset(asset)}
+                      disabled={togglingAssetId === asset.asset_id}
+                      title={asset.is_enabled ? t('assets.enabled') : t('assets.disabled')}
+                      style={{ fontSize: '22px', background: 'none', opacity: togglingAssetId === asset.asset_id ? 0.5 : 1 }}
+                    >
+                      {asset.is_enabled ? (
+                        <FaToggleOn className="text-success" />
+                      ) : (
+                        <FaToggleOff className="text-secondary" />
+                      )}
+                    </button>
+                  </td>
+                  <td>
+                    <div className="d-flex gap-1">
+                      <button
+                        className="fm-btn-outline fm-btn-sm"
+                        onClick={() => handleOpenEdit(asset)}
+                        title={t('assets.editAsset')}
+                      >
+                        <FaEdit />
+                      </button>
+                      <button
+                        className="fm-btn-danger fm-btn-sm"
+                        onClick={() => handleDeleteAsset(asset)}
+                        title={t('assets.deleteAsset')}
+                      >
+                        <FaTrash />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          </div>
+        ) : (
+          <div className="p-4 text-center text-muted">
+            {t('common.noResults')}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+
+  return (
+    <div>
+      <div className="fm-page-header">
+        <div>
+          <button
+            className="fm-btn-outline fm-btn-sm me-3"
+            onClick={() => navigate('/players')}
+          >
+            <FaArrowLeft />
+          </button>
+          <h1 className="page-title d-inline-flex align-items-center gap-2">
+            <FaDesktop className="page-icon" />
+            {player.name}
+            <span
+              className={
+                player.is_online ? 'fm-badge-online' : 'fm-badge-offline'
+              }
+            >
+              {player.is_online ? t('players.online') : t('players.offline')}
+            </span>
+            {group && (
+              <span
+                className="fm-group-tag"
+                style={{
+                  backgroundColor: group.color ? `${group.color}20` : undefined,
+                  color: group.color || undefined,
+                }}
+              >
+                {group.name}
+              </span>
+            )}
+          </h1>
+        </div>
+        <div className="page-actions">
+          <button className="fm-btn-accent fm-btn-sm" onClick={handleReboot}>
+            <FaSyncAlt />
+            {t('players.reboot')}
+          </button>
+          <button className="fm-btn-danger fm-btn-sm" onClick={handleShutdown}>
+            <FaPowerOff />
+            {t('players.shutdown')}
+          </button>
+          <button className="fm-btn-outline fm-btn-sm" onClick={handleBackup}>
+            <FaDownload />
+            {t('players.backup')}
+          </button>
+        </div>
+      </div>
+
+      {/* System Info + Screenshot */}
+      <div className="fm-card fm-card-accent">
+        <div className="fm-card-header d-flex justify-content-between align-items-center">
+          <h5 className="card-title mb-0">{t('players.info')}</h5>
+          <button
+            className="fm-btn-primary fm-btn-sm"
+            onClick={handleScreenshot}
+            disabled={screenshotLoading || !player.is_online}
+          >
+            {screenshotLoading ? (
+              <>
+                <span className="spinner-border spinner-border-sm me-1" />
+                {t('players.screenshotLoading')}
+              </>
+            ) : (
+              <>
+                <FaCamera className="me-1" />
+                {t('players.takeScreenshot')}
+              </>
+            )}
+          </button>
+        </div>
+        <div className="fm-card-body">
+          <div className="row g-3">
+            {/* Screenshot column */}
+            <div className="col-lg-5 col-md-6">
+              {screenshotUrl ? (
+                <div style={{ position: 'relative' }}>
+                  <img
+                    src={screenshotUrl}
+                    alt="Player screenshot"
+                    style={{
+                      width: '100%',
+                      maxHeight: '260px',
+                      objectFit: 'cover',
+                      borderRadius: '8px',
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                    }}
+                    onClick={() => setScreenshotFullscreen(true)}
+                  />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '6px',
+                      right: '6px',
+                      background: 'rgba(0,0,0,0.5)',
+                      borderRadius: '6px',
+                      padding: '4px 6px',
+                      cursor: 'pointer',
+                      color: '#fff',
+                      fontSize: '12px',
+                    }}
+                    onClick={() => setScreenshotFullscreen(true)}
+                  >
+                    <FaExpand />
+                  </div>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    height: '260px',
+                    borderRadius: '8px',
+                    background: 'var(--bs-tertiary-bg, #f0f0f0)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px',
+                    color: 'var(--bs-secondary-color, #6c757d)',
+                  }}
+                >
+                  <FaCamera style={{ fontSize: '2rem', opacity: 0.4 }} />
+                  <small>
+                    {player.is_online
+                      ? t('players.screenshotUnavailable')
+                      : t('players.offline')}
+                  </small>
+                </div>
+              )}
+            </div>
+
+            {/* Info column */}
+            <div className="col-lg-7 col-md-6">
+              {infoLoading ? (
+                <div className="fm-loading">
+                  <div className="spinner" />
+                </div>
+              ) : info ? (
+                <div className="row g-2">
+                  {info.anthias_version && (
+                    <div className="col-sm-6">
+                      <div className="d-flex align-items-center gap-2">
+                        <FaDesktop className="text-purple" style={{ fontSize: '13px' }} />
+                        <small className="fw-semibold">Version</small>
+                      </div>
+                      <small className="text-muted">{info.anthias_version}</small>
+                    </div>
+                  )}
+
+                  {info.device_model && (
+                    <div className="col-sm-6">
+                      <div className="d-flex align-items-center gap-2">
+                        <FaMicrochip className="text-purple" style={{ fontSize: '13px' }} />
+                        <small className="fw-semibold">Device</small>
+                      </div>
+                      <small className="text-muted">{info.device_model}</small>
+                    </div>
+                  )}
+
+                  {info.uptime && (
+                    <div className="col-sm-6">
+                      <div className="d-flex align-items-center gap-2">
+                        <FaClock className="text-purple" style={{ fontSize: '13px' }} />
+                        <small className="fw-semibold">Uptime</small>
+                      </div>
+                      <small className="text-muted">
+                        {info.uptime.days}d {info.uptime.hours}h
+                      </small>
+                    </div>
+                  )}
+
+                  {info.memory && (
+                    <div className="col-sm-6">
+                      <div className="d-flex align-items-center gap-2">
+                        <FaMemory className="text-purple" style={{ fontSize: '13px' }} />
+                        <small className="fw-semibold">Memory</small>
+                      </div>
+                      <small className="text-muted">
+                        {formatMemory(info.memory.used)} / {formatMemory(info.memory.total)}
+                      </small>
+                      <div className="progress mt-1" style={{ height: '4px' }}>
+                        <div
+                          className="progress-bar"
+                          style={{
+                            width: `${(info.memory.used / info.memory.total) * 100}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="col-sm-6">
+                    <div className="d-flex align-items-center gap-2">
+                      <FaHdd className="text-purple" style={{ fontSize: '13px' }} />
+                      <small className="fw-semibold">Disk</small>
+                    </div>
+                    <small className="text-muted">{info.free_space} free</small>
+                  </div>
+
+                  <div className="col-sm-6">
+                    <div className="d-flex align-items-center gap-2">
+                      <FaMicrochip className="text-purple" style={{ fontSize: '13px' }} />
+                      <small className="fw-semibold">Load Avg</small>
+                    </div>
+                    <small className="text-muted">{info.loadavg.toFixed(2)}</small>
+                  </div>
+
+                  {info.ip_addresses && info.ip_addresses.length > 0 && (
+                    <div className="col-sm-6">
+                      <div className="d-flex align-items-center gap-2">
+                        <FaNetworkWired className="text-purple" style={{ fontSize: '13px' }} />
+                        <small className="fw-semibold">IP</small>
+                      </div>
+                      <small className="text-muted">
+                        {info.ip_addresses.map(ip => ip.replace(/^https?:\/\//, '')).join(', ')}
+                      </small>
+                    </div>
+                  )}
+
+                  {info.mac_address && (
+                    <div className="col-sm-6">
+                      <div className="d-flex align-items-center gap-2">
+                        <FaNetworkWired className="text-purple" style={{ fontSize: '13px' }} />
+                        <small className="fw-semibold">MAC</small>
+                      </div>
+                      <small className="text-muted">{info.mac_address}</small>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-muted mb-0">
+                  {player.is_online
+                    ? t('common.loading')
+                    : t('players.offline')}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Fullscreen screenshot modal */}
+      {screenshotFullscreen && screenshotUrl && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            background: 'rgba(0,0,0,0.9)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+          }}
+          onClick={() => setScreenshotFullscreen(false)}
+        >
+          <img
+            src={screenshotUrl}
+            alt="Player screenshot fullscreen"
+            style={{
+              maxWidth: '95vw',
+              maxHeight: '95vh',
+              borderRadius: '4px',
+            }}
+          />
+        </div>
+      )}
+
+      {/* Assets */}
+      {assetsLoading ? (
+        <div className="fm-card fm-card-accent-purple">
+          <div className="fm-card-header">
+            <h5 className="card-title">{t('players.assets')}</h5>
+          </div>
+          <div className="fm-card-body">
+            <div className="fm-loading">
+              <div className="spinner" />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {renderAssetsTable(activeAssets, t('assets.activeAssets'))}
+          {renderAssetsTable(inactiveAssets, t('assets.inactiveAssets'))}
+        </>
+      )}
+
+      {/* Edit Asset Modal */}
+      {editAsset && (
+        <div
+          className="modal d-block"
+          style={{ background: 'rgba(0,0,0,0.5)' }}
+          onClick={() => setEditAsset(null)}
+        >
+          <div className="modal-dialog" style={{ maxWidth: '480px' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title d-flex align-items-center gap-2">
+                  <span className="text-muted">{getAssetTypeIcon(editForm.mimetype)}</span>
+                  {t('assets.editAsset')}
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  onClick={() => setEditAsset(null)}
+                />
+              </div>
+              <div className="modal-body">
+                {/* Name */}
+                <div className="mb-3">
+                  <label className="form-label fw-semibold">{t('assets.name')}</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={editForm.name}
+                    onChange={e => setEditForm({ ...editForm, name: e.target.value })}
+                  />
+                </div>
+
+                {/* Location (readonly) */}
+                <div className="mb-3">
+                  <label className="form-label fw-semibold">{t('assets.assetLocation')}</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={editForm.uri}
+                    readOnly
+                    style={{ backgroundColor: 'var(--bs-tertiary-bg, #f8f9fa)', cursor: 'default' }}
+                  />
+                </div>
+
+                {/* Type (readonly select) */}
+                <div className="mb-3">
+                  <label className="form-label fw-semibold">{t('assets.assetType')}</label>
+                  <select className="form-select" disabled value={getMimetypeLabel(editForm.mimetype)}>
+                    <option value="webpage">{t('assets.webpage')}</option>
+                    <option value="image">{t('assets.image')}</option>
+                    <option value="video">{t('assets.video')}</option>
+                    <option value="streaming">{t('assets.streaming')}</option>
+                  </select>
+                </div>
+
+                {/* Play For */}
+                <div className="mb-3">
+                  <label className="form-label fw-semibold">{t('assets.playFor')}</label>
+                  <select
+                    className="form-select"
+                    value={editForm.playFor}
+                    onChange={e => handlePlayForChange(e.target.value)}
+                  >
+                    <option value="day">{t('assets.1day')}</option>
+                    <option value="week">{t('assets.1week')}</option>
+                    <option value="month">{t('assets.1month')}</option>
+                    <option value="year">{t('assets.1year')}</option>
+                    <option value="forever">{t('assets.forever')}</option>
+                    <option value="manual">{t('assets.manual')}</option>
+                  </select>
+                </div>
+
+                {/* Start Date + Start Time */}
+                <div className="row mb-3">
+                  <div className="col-6">
+                    <label className="form-label fw-semibold">{t('assets.startDate')}</label>
+                    <input
+                      type="date"
+                      className="form-control"
+                      value={editForm.startDateDate}
+                      onChange={e => {
+                        const newForm = { ...editForm, startDateDate: e.target.value }
+                        if (newForm.playFor !== 'manual') {
+                          const end = computeEndDate(e.target.value, newForm.startDateTime, newForm.playFor)
+                          newForm.endDateDate = end.date
+                          newForm.endDateTime = end.time
+                        }
+                        setEditForm(newForm)
+                      }}
+                    />
+                  </div>
+                  <div className="col-6">
+                    <label className="form-label fw-semibold">{t('assets.startTime')}</label>
+                    <input
+                      type="time"
+                      className="form-control"
+                      value={editForm.startDateTime}
+                      onChange={e => {
+                        const newForm = { ...editForm, startDateTime: e.target.value }
+                        if (newForm.playFor !== 'manual') {
+                          const end = computeEndDate(newForm.startDateDate, e.target.value, newForm.playFor)
+                          newForm.endDateDate = end.date
+                          newForm.endDateTime = end.time
+                        }
+                        setEditForm(newForm)
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* End Date + End Time */}
+                <div className="row mb-3">
+                  <div className="col-6">
+                    <label className="form-label fw-semibold">{t('assets.endDate')}</label>
+                    <input
+                      type="date"
+                      className="form-control"
+                      value={editForm.endDateDate}
+                      disabled={editForm.playFor !== 'manual'}
+                      onChange={e => setEditForm({ ...editForm, endDateDate: e.target.value })}
+                    />
+                  </div>
+                  <div className="col-6">
+                    <label className="form-label fw-semibold">{t('assets.endTime')}</label>
+                    <input
+                      type="time"
+                      className="form-control"
+                      value={editForm.endDateTime}
+                      disabled={editForm.playFor !== 'manual'}
+                      onChange={e => setEditForm({ ...editForm, endDateTime: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                {/* Duration */}
+                <div className="mb-3">
+                  <label className="form-label fw-semibold">
+                    {t('assets.duration')} ({t('assets.seconds')})
+                  </label>
+                  <input
+                    type="number"
+                    className="form-control"
+                    min="0"
+                    value={editForm.duration}
+                    disabled={editForm.mimetype.toLowerCase().includes('video')}
+                    onChange={e => setEditForm({ ...editForm, duration: e.target.value })}
+                  />
+                </div>
+
+                {/* Advanced (collapsible) */}
+                <div className="border rounded">
+                  <button
+                    type="button"
+                    className="btn w-100 text-start d-flex align-items-center gap-2 py-2 px-3"
+                    onClick={() => setShowAdvanced(!showAdvanced)}
+                    style={{ background: 'none', border: 'none' }}
+                  >
+                    {showAdvanced ? <FaChevronDown style={{ fontSize: '0.7rem' }} /> : <FaChevronRight style={{ fontSize: '0.7rem' }} />}
+                    <span className="fw-semibold">{t('assets.advanced')}</span>
+                  </button>
+                  {showAdvanced && (
+                    <div className="px-3 pb-3">
+                      <div className="form-check">
+                        <input
+                          type="checkbox"
+                          className="form-check-input"
+                          id="nocache-check"
+                          checked={editForm.nocache}
+                          onChange={e => setEditForm({ ...editForm, nocache: e.target.checked })}
+                        />
+                        <label className="form-check-label" htmlFor="nocache-check">
+                          {t('assets.nocache')}
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setEditAsset(null)}
+                >
+                  {t('common.cancel')}
+                </button>
+                <button className="btn btn-primary" onClick={handleSaveEdit}>
+                  {t('common.save')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Content Picker Modal */}
+      {showContentModal && (
+        <div
+          className="modal d-block"
+          style={{ background: 'rgba(0,0,0,0.5)' }}
+          onClick={() => setShowContentModal(false)}
+        >
+          <div
+            className="modal-dialog modal-xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title">{t('assets.selectContent')}</h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  onClick={() => setShowContentModal(false)}
+                />
+              </div>
+              <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+                {contentLoading ? (
+                  <div className="text-center py-4">
+                    <div className="spinner-border" />
+                  </div>
+                ) : contentFiles.length > 0 ? (
+                  <div className="row g-3">
+                    {contentFiles.map(file => (
+                      <div key={file.id} className="col-6 col-md-4 col-lg-3">
+                        <div
+                          className="card h-100"
+                          style={{
+                            cursor: deployingId === file.id ? 'wait' : 'pointer',
+                            transition: 'all 0.15s',
+                            opacity: deployingId === file.id ? 0.6 : 1,
+                          }}
+                          onClick={() => {
+                            if (deployingId !== file.id) handleDeployContent(file)
+                          }}
+                          onMouseEnter={(e) => {
+                            const card = e.currentTarget
+                            card.style.transform = 'translateY(-2px)'
+                            card.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)'
+                            const video = card.querySelector<HTMLVideoElement>('.content-video-thumb')
+                            if (video) {
+                              video.play().catch(() => {})
+                              const icon = card.querySelector<HTMLElement>('.content-play-icon')
+                              if (icon) icon.style.opacity = '0'
+                            }
+                          }}
+                          onMouseLeave={(e) => {
+                            const card = e.currentTarget
+                            card.style.transform = ''
+                            card.style.boxShadow = ''
+                            const video = card.querySelector<HTMLVideoElement>('.content-video-thumb')
+                            if (video) {
+                              video.pause()
+                              video.currentTime = 0
+                              const icon = card.querySelector<HTMLElement>('.content-play-icon')
+                              if (icon) icon.style.opacity = '1'
+                            }
+                          }}
+                        >
+                          {/* Thumbnail area */}
+                          {file.file_type === 'video' && file.url ? (
+                            <div style={{ position: 'relative' }}>
+                              <video
+                                src={file.url}
+                                muted
+                                loop
+                                playsInline
+                                preload="metadata"
+                                className="content-video-thumb"
+                                style={{
+                                  width: '100%',
+                                  height: '120px',
+                                  objectFit: 'cover',
+                                  borderRadius: '6px 6px 0 0',
+                                  background: '#000',
+                                }}
+                              />
+                              <div
+                                className="content-play-icon"
+                                style={{
+                                  position: 'absolute',
+                                  top: '50%',
+                                  left: '50%',
+                                  transform: 'translate(-50%, -50%)',
+                                  background: 'rgba(0,0,0,0.5)',
+                                  borderRadius: '50%',
+                                  width: '32px',
+                                  height: '32px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  pointerEvents: 'none',
+                                  transition: 'opacity 0.2s',
+                                }}
+                              >
+                                <FaPlay style={{ color: '#fff', fontSize: '0.7rem', marginLeft: '2px' }} />
+                              </div>
+                            </div>
+                          ) : file.file_type === 'image' && file.url ? (
+                            <img
+                              src={file.url}
+                              alt={file.name}
+                              style={{
+                                width: '100%',
+                                height: '120px',
+                                objectFit: 'cover',
+                                borderRadius: '6px 6px 0 0',
+                              }}
+                            />
+                          ) : file.thumbnail_url ? (
+                            <img
+                              src={file.thumbnail_url}
+                              alt={file.name}
+                              style={{
+                                width: '100%',
+                                height: '120px',
+                                objectFit: 'cover',
+                                borderRadius: '6px 6px 0 0',
+                              }}
+                            />
+                          ) : (
+                            <div
+                              className="d-flex flex-column align-items-center justify-content-center"
+                              style={{
+                                width: '100%',
+                                height: '120px',
+                                backgroundColor: 'var(--bs-gray-200, #e9ecef)',
+                                borderRadius: '6px 6px 0 0',
+                                fontSize: '2rem',
+                                color: 'var(--bs-gray-500, #adb5bd)',
+                              }}
+                            >
+                              {getContentIcon(file.file_type)}
+                            </div>
+                          )}
+                          <div className="card-body p-2">
+                            <div
+                              className="fw-medium text-truncate"
+                              style={{ fontSize: '0.8rem' }}
+                              title={file.name}
+                            >
+                              {file.name}
+                            </div>
+                            <div className="d-flex align-items-center justify-content-between mt-1">
+                              <small className="text-muted" style={{ fontSize: '0.7rem' }}>
+                                {file.file_type}
+                                {file.file_size > 0 && ` · ${(file.file_size / 1024 / 1024).toFixed(1)} MB`}
+                              </small>
+                              {deployingId === file.id ? (
+                                <span className="spinner-border spinner-border-sm text-primary" />
+                              ) : (
+                                <FaPlus className="text-primary" style={{ fontSize: '0.8rem' }} />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center text-muted py-4">
+                    {t('assets.noContent')}
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setShowContentModal(false)}
+                >
+                  {t('common.close')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Asset hover tooltip */}
+      {hoveredAsset && hoverRect && (() => {
+        const previewUrl = getAssetPreviewUrl(hoveredAsset)
+        const mf = findMediaFile(hoveredAsset)
+        return (
+          <div
+            style={{
+              position: 'fixed',
+              left: Math.min(hoverRect.left, window.innerWidth - 320),
+              top: hoverRect.bottom + 8 + 170 + 60 > window.innerHeight
+                ? hoverRect.top - 8 - 240
+                : hoverRect.bottom + 8,
+              zIndex: 10000,
+              width: '300px',
+              pointerEvents: 'none',
+            }}
+          >
+            <div
+              className="shadow-lg"
+              style={{
+                background: 'var(--bs-body-bg, #fff)',
+                border: '1px solid var(--bs-border-color, #dee2e6)',
+                borderRadius: '8px',
+                overflow: 'hidden',
+              }}
+            >
+              {/* Thumbnail from server or placeholder */}
+              {hoveredAsset.mimetype === 'video' && previewUrl ? (
+                <video
+                  src={previewUrl}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  style={{ width: '100%', height: '170px', objectFit: 'cover', display: 'block', background: '#000' }}
+                />
+              ) : hoveredAsset.mimetype === 'image' && previewUrl ? (
+                <img
+                  src={previewUrl}
+                  alt={hoveredAsset.name}
+                  style={{ width: '100%', height: '170px', objectFit: 'cover', display: 'block', background: '#000' }}
+                />
+              ) : hoveredAsset.mimetype === 'webpage' ? (
+                <div
+                  style={{
+                    width: '100%',
+                    height: '170px',
+                    background: 'linear-gradient(135deg, #e8f4fd 0%, #d0e8f7 100%)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {mf && mf.thumbnail_url ? (
+                    <img src={mf.thumbnail_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    <>
+                      <FaGlobe style={{ fontSize: '2rem', color: '#0d6efd', marginBottom: '8px' }} />
+                      <small className="text-muted px-3 text-center" style={{ fontSize: '0.75rem', wordBreak: 'break-all' }}>
+                        {hoveredAsset.uri}
+                      </small>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div
+                  className="d-flex flex-column align-items-center justify-content-center"
+                  style={{
+                    width: '100%',
+                    height: '170px',
+                    background: 'var(--bs-gray-200, #e9ecef)',
+                    color: 'var(--bs-gray-500, #adb5bd)',
+                    fontSize: '2.5rem',
+                  }}
+                >
+                  {getAssetTypeIcon(hoveredAsset.mimetype)}
+                  <small className="mt-2" style={{ fontSize: '0.7rem' }}>
+                    {t('content.noPreview')}
+                  </small>
+                </div>
+              )}
+              {/* Info */}
+              <div className="p-2">
+                <div className="fw-semibold mb-1" style={{ fontSize: '0.85rem', wordBreak: 'break-word' }}>
+                  {hoveredAsset.name}
+                </div>
+                <div className="d-flex gap-3 text-muted" style={{ fontSize: '0.75rem' }}>
+                  <span>{hoveredAsset.mimetype}</span>
+                  <span>{formatDuration(hoveredAsset.duration, t)}</span>
+                  <span>{hoveredAsset.is_enabled ? t('assets.enabled') : t('assets.disabled')}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Asset preview modal */}
+      {previewAsset && (() => {
+        const previewUrl = getAssetPreviewUrl(previewAsset)
+        const mf = findMediaFile(previewAsset)
+        return (
+        <div
+          className="modal d-block"
+          tabIndex={-1}
+          style={{ backgroundColor: 'rgba(0,0,0,0.7)', zIndex: 10001 }}
+          onClick={() => setPreviewAsset(null)}
+        >
+          <div
+            className="modal-dialog modal-lg modal-dialog-centered"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-content" style={{ borderRadius: '12px', overflow: 'hidden' }}>
+              <div className="modal-header py-2 px-3">
+                <h6 className="modal-title d-flex align-items-center gap-2 mb-0">
+                  <span className="text-muted">{getAssetTypeIcon(previewAsset.mimetype)}</span>
+                  <span className="text-truncate" style={{ maxWidth: '400px' }}>
+                    {previewAsset.name}
+                  </span>
+                </h6>
+                <div className="d-flex align-items-center gap-2">
+                  {previewAsset.mimetype === 'webpage' && (
+                    <a
+                      href={previewAsset.uri}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-sm btn-outline-primary py-0"
+                      title={t('content.openUrl')}
+                    >
+                      <FaExternalLinkAlt style={{ fontSize: '0.7rem' }} />
+                    </a>
+                  )}
+                  <button type="button" className="btn-close" onClick={() => setPreviewAsset(null)} />
+                </div>
+              </div>
+              <div
+                className="modal-body p-0 d-flex align-items-center justify-content-center"
+                style={{ minHeight: '300px', maxHeight: '75vh', backgroundColor: '#1a1a1a' }}
+              >
+                {previewAsset.mimetype === 'image' && previewUrl ? (
+                  <img
+                    src={previewUrl}
+                    alt={previewAsset.name}
+                    style={{ maxWidth: '100%', maxHeight: '75vh', objectFit: 'contain' }}
+                  />
+                ) : previewAsset.mimetype === 'video' && previewUrl ? (
+                  <video
+                    src={previewUrl}
+                    controls
+                    autoPlay
+                    style={{ maxWidth: '100%', maxHeight: '75vh' }}
+                  />
+                ) : previewAsset.mimetype === 'webpage' ? (
+                  <iframe
+                    src={previewAsset.uri}
+                    title={previewAsset.name}
+                    style={{ width: '100%', height: '75vh', border: 'none', backgroundColor: '#fff' }}
+                  />
+                ) : (
+                  <div className="text-center text-white p-5">
+                    <div style={{ fontSize: '4rem', opacity: 0.5, marginBottom: '1rem' }}>
+                      {getAssetTypeIcon(previewAsset.mimetype)}
+                    </div>
+                    <p>{mf ? t('content.noPreview') : t('content.noPreview')}</p>
+                    <small className="text-muted">{t('content.noPreview')}</small>
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer py-2 px-3">
+                <small className="text-muted me-auto">
+                  {previewAsset.mimetype.toUpperCase()}
+                  {' · '}
+                  {formatDuration(previewAsset.duration, t)}
+                  {' · '}
+                  {formatAssetDate(previewAsset.start_date)} — {formatAssetDate(previewAsset.end_date)}
+                </small>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => setPreviewAsset(null)}
+                >
+                  {t('common.close')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        )
+      })()}
+    </div>
+  )
+}
+
+export default PlayerDetail
