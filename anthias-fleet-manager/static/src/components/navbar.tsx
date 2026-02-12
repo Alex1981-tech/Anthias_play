@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { NavLink } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { FaThLarge, FaDesktop, FaLayerGroup, FaPhotoVideo, FaHistory, FaCog, FaBars, FaTimes } from 'react-icons/fa'
+import { FaThLarge, FaPhotoVideo, FaHistory, FaCog, FaBars, FaTimes } from 'react-icons/fa'
 import LanguageSwitcher from './language-switcher'
 
 const Navbar: React.FC = () => {
@@ -13,8 +13,6 @@ const Navbar: React.FC = () => {
 
   const navItems = [
     { to: '/', icon: <FaThLarge className="nav-icon" />, label: t('nav.dashboard'), end: true },
-    { to: '/players', icon: <FaDesktop className="nav-icon" />, label: t('nav.players'), end: false },
-    { to: '/groups', icon: <FaLayerGroup className="nav-icon" />, label: t('nav.groups'), end: false },
     { to: '/content', icon: <FaPhotoVideo className="nav-icon" />, label: t('nav.content'), end: true },
     { to: '/deploy/history', icon: <FaHistory className="nav-icon" />, label: t('nav.history'), end: false },
     { to: '/settings', icon: <FaCog className="nav-icon" />, label: t('nav.settings'), end: false },
@@ -37,7 +35,7 @@ const Navbar: React.FC = () => {
           {isOpen ? <FaTimes /> : <FaBars />}
         </button>
 
-        <div className={`d-lg-flex align-items-center ${isOpen ? 'd-flex flex-column flex-lg-row position-absolute start-0 end-0 bg-purple-dark p-3 p-lg-0' : 'd-none'}`}
+        <div className={`flex-grow-1 d-lg-flex align-items-center justify-content-center ${isOpen ? 'd-flex flex-column flex-lg-row position-absolute start-0 end-0 bg-purple-dark p-3 p-lg-0' : 'd-none'}`}
           style={isOpen ? { top: '85px', zIndex: 1030, backgroundColor: '#270035' } : {}}>
           <ul className="navbar-nav d-flex flex-column flex-lg-row list-unstyled mb-0 gap-1">
             {navItems.map((item) => (

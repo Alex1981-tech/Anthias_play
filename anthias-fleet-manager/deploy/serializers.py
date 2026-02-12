@@ -2,16 +2,26 @@ from rest_framework import serializers
 
 from players.models import Player
 
-from .models import DeployTask, MediaFile
+from .models import DeployTask, MediaFile, MediaFolder
+
+
+class MediaFolderSerializer(serializers.ModelSerializer):
+    file_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = MediaFolder
+        fields = ['id', 'name', 'file_count', 'created_at']
+        read_only_fields = ['id', 'created_at']
 
 
 class MediaFileSerializer(serializers.ModelSerializer):
     url = serializers.SerializerMethodField()
     thumbnail_file_url = serializers.SerializerMethodField()
+    folder_name = serializers.CharField(source='folder.name', read_only=True, default=None)
 
     class Meta:
         model = MediaFile
-        fields = ['id', 'name', 'file', 'source_url', 'thumbnail_url', 'thumbnail_file_url', 'file_type', 'file_size', 'processing_status', 'url', 'created_at']
+        fields = ['id', 'name', 'file', 'source_url', 'thumbnail_url', 'thumbnail_file_url', 'file_type', 'file_size', 'processing_status', 'url', 'folder', 'folder_name', 'created_at']
         read_only_fields = ['id', 'file_type', 'file_size', 'processing_status', 'thumbnail_url', 'created_at']
 
     def get_thumbnail_file_url(self, obj):

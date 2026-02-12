@@ -20,6 +20,18 @@ def detect_file_type(filename):
     return 'other'
 
 
+class MediaFolder(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
 class MediaFile(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=200)
@@ -27,6 +39,7 @@ class MediaFile(models.Model):
     thumbnail = models.ImageField(upload_to='thumbnails/', null=True, blank=True)
     source_url = models.URLField(max_length=500, null=True, blank=True)
     thumbnail_url = models.URLField(max_length=500, null=True, blank=True)
+    folder = models.ForeignKey(MediaFolder, null=True, blank=True, on_delete=models.SET_NULL, related_name='files')
     file_type = models.CharField(max_length=20, default='other')
     file_size = models.BigIntegerField(default=0)
     processing_status = models.CharField(

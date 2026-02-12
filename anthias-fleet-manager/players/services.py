@@ -109,6 +109,11 @@ class AnthiasAPIClient:
         response = self._request('GET', '/api/v2/device_settings')
         return response.json()
 
+    def update_device_settings(self, data):
+        """PATCH /api/v2/device_settings - Update device settings."""
+        response = self._request('PATCH', '/api/v2/device_settings', json=data)
+        return response.json()
+
     def create_asset(self, data):
         """POST /api/v2/assets - Create a new asset on the player."""
         response = self._request('POST', '/api/v2/assets', json=data)
@@ -163,4 +168,56 @@ class AnthiasAPIClient:
         """GET /api/v2/assets/control/<command> - Control playback (next/previous)."""
         response = self._request('GET', f'/api/v2/assets/control/{command}')
         return response.text
+
+    # ── Schedule Slots ──
+
+    def get_schedule_slots(self):
+        """GET /api/v2/schedule/slots - List all schedule slots."""
+        response = self._request('GET', '/api/v2/schedule/slots')
+        return response.json()
+
+    def get_schedule_status(self):
+        """GET /api/v2/schedule/status - Get current schedule status."""
+        response = self._request('GET', '/api/v2/schedule/status')
+        return response.json()
+
+    def create_schedule_slot(self, data):
+        """POST /api/v2/schedule/slots - Create a schedule slot."""
+        response = self._request('POST', '/api/v2/schedule/slots', json=data)
+        return response.json()
+
+    def update_schedule_slot(self, slot_id, data):
+        """PUT /api/v2/schedule/slots/{slot_id} - Update a schedule slot."""
+        response = self._request('PUT', f'/api/v2/schedule/slots/{slot_id}', json=data)
+        return response.json()
+
+    def delete_schedule_slot(self, slot_id):
+        """DELETE /api/v2/schedule/slots/{slot_id} - Delete a schedule slot."""
+        self._request('DELETE', f'/api/v2/schedule/slots/{slot_id}')
+
+    def get_slot_items(self, slot_id):
+        """GET /api/v2/schedule/slots/{slot_id}/items - List items in a slot."""
+        response = self._request('GET', f'/api/v2/schedule/slots/{slot_id}/items')
+        return response.json()
+
+    def add_slot_item(self, slot_id, data):
+        """POST /api/v2/schedule/slots/{slot_id}/items - Add asset to slot."""
+        response = self._request('POST', f'/api/v2/schedule/slots/{slot_id}/items', json=data)
+        return response.json()
+
+    def update_slot_item(self, slot_id, item_id, data):
+        """PUT /api/v2/schedule/slots/{slot_id}/items/{item_id} - Update slot item."""
+        response = self._request('PUT', f'/api/v2/schedule/slots/{slot_id}/items/{item_id}', json=data)
+        return response.json()
+
+    def delete_slot_item(self, slot_id, item_id):
+        """DELETE /api/v2/schedule/slots/{slot_id}/items/{item_id} - Remove item."""
+        self._request('DELETE', f'/api/v2/schedule/slots/{slot_id}/items/{item_id}')
+
+    def reorder_slot_items(self, slot_id, ids):
+        """POST /api/v2/schedule/slots/{slot_id}/items/order - Reorder items."""
+        response = self._request(
+            'POST', f'/api/v2/schedule/slots/{slot_id}/items/order', json={'ids': ids},
+        )
+        return response.json()
 

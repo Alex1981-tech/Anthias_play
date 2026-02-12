@@ -17,10 +17,13 @@ import {
   FaPlay,
   FaSpinner,
   FaExclamationTriangle,
+  FaFolder,
+  FaFolderOpen,
+  FaFolderPlus,
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
-import { media as mediaApi } from '@/services/api'
-import type { MediaFile } from '@/types'
+import { media as mediaApi, folders as foldersApi } from '@/services/api'
+import type { MediaFile, MediaFolder } from '@/types'
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -52,17 +55,19 @@ function FileTypeIcon({ type }: { type: string }) {
 
 function FilePreview({ file }: { file: MediaFile }) {
   const thumbUrl = file.thumbnail_file_url
+  const thumbStyle: React.CSSProperties = {
+    width: '100%',
+    aspectRatio: '16/9',
+    objectFit: 'cover',
+    borderRadius: '6px 6px 0 0',
+    display: 'block',
+  }
   if (file.file_type === 'image' && file.file) {
     return (
       <img
         src={thumbUrl || file.url}
         alt={file.name}
-        style={{
-          width: '100%',
-          height: '140px',
-          objectFit: 'cover',
-          borderRadius: '6px 6px 0 0',
-        }}
+        style={thumbStyle}
       />
     )
   }
@@ -73,13 +78,7 @@ function FilePreview({ file }: { file: MediaFile }) {
           <img
             src={thumbUrl}
             alt={file.name}
-            style={{
-              width: '100%',
-              height: '140px',
-              objectFit: 'cover',
-              borderRadius: '6px 6px 0 0',
-              background: '#000',
-            }}
+            style={{ ...thumbStyle, background: '#000' }}
           />
         ) : (
           <video
@@ -89,12 +88,7 @@ function FilePreview({ file }: { file: MediaFile }) {
             playsInline
             preload="metadata"
             className="video-thumb"
-            style={{
-              width: '100%',
-              height: '140px',
-              objectFit: 'cover',
-              borderRadius: '6px 6px 0 0',
-            }}
+            style={thumbStyle}
           />
         )}
         <div
@@ -120,19 +114,13 @@ function FilePreview({ file }: { file: MediaFile }) {
       </div>
     )
   }
-  // Web page with thumbnail
   if (file.file_type === 'web' && file.thumbnail_url) {
     return (
       <div style={{ position: 'relative' }}>
         <img
           src={file.thumbnail_url}
           alt={file.name}
-          style={{
-            width: '100%',
-            height: '140px',
-            objectFit: 'cover',
-            borderRadius: '6px 6px 0 0',
-          }}
+          style={thumbStyle}
           onError={(e) => {
             (e.target as HTMLImageElement).style.display = 'none'
             const parent = (e.target as HTMLImageElement).parentElement
@@ -160,7 +148,6 @@ function FilePreview({ file }: { file: MediaFile }) {
       </div>
     )
   }
-  // Web page without thumbnail — show favicon + domain
   if (file.file_type === 'web') {
     const domain = getDomain(file.source_url || '')
     return (
@@ -168,7 +155,7 @@ function FilePreview({ file }: { file: MediaFile }) {
         className="d-flex flex-column align-items-center justify-content-center"
         style={{
           width: '100%',
-          height: '140px',
+          aspectRatio: '16/9',
           background: 'linear-gradient(135deg, #e8f4fd 0%, #d0e8f7 100%)',
           borderRadius: '6px 6px 0 0',
         }}
@@ -195,7 +182,7 @@ function FilePreview({ file }: { file: MediaFile }) {
       className="d-flex flex-column align-items-center justify-content-center"
       style={{
         width: '100%',
-        height: '140px',
+        aspectRatio: '16/9',
         backgroundColor: 'var(--bs-gray-200)',
         borderRadius: '6px 6px 0 0',
         fontSize: '2.5rem',
@@ -318,7 +305,160 @@ function PreviewModal({
   )
 }
 
+/* ===== Add Content Modal ===== */
+
+function AddContentModal({
+  show,
+  onClose,
+  onUpload,
+  onAddUrl,
+}: {
+  show: boolean
+  onClose: () => void
+  onUpload: (files: FileList | null) => void
+  onAddUrl: (url: string, name: string) => Promise<void>
+}) {
+  const { t } = useTranslation()
+  const [activeTab, setActiveTab] = useState<'file' | 'url'>('file')
+  const [dragOver, setDragOver] = useState(false)
+  const [urlValue, setUrlValue] = useState('')
+  const [urlName, setUrlName] = useState('')
+  const [addingUrl, setAddingUrl] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  if (!show) return null
+
+  const handleUrlSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!urlValue) return
+    setAddingUrl(true)
+    try {
+      await onAddUrl(urlValue, urlName)
+      setUrlValue('')
+      setUrlName('')
+      onClose()
+    } finally {
+      setAddingUrl(false)
+    }
+  }
+
+  return (
+    <div
+      className="modal d-block"
+      tabIndex={-1}
+      style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}
+      onClick={onClose}
+    >
+      <div
+        className="modal-dialog modal-dialog-centered"
+        style={{ maxWidth: '500px' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-content" style={{ borderRadius: '12px', overflow: 'hidden' }}>
+          <div className="modal-header py-2 px-3">
+            <h6 className="modal-title mb-0">
+              <FaPlus className="me-2" />
+              {t('content.add')}
+            </h6>
+            <button type="button" className="btn-close" onClick={onClose} />
+          </div>
+          <div className="modal-body p-0">
+            {/* Tabs */}
+            <div className="d-flex border-bottom">
+              <button
+                className={`btn btn-link flex-fill py-2 text-decoration-none rounded-0 ${activeTab === 'file' ? 'fw-bold border-bottom border-2 border-primary text-primary' : 'text-muted'}`}
+                onClick={() => setActiveTab('file')}
+              >
+                <FaCloudUploadAlt className="me-1" />
+                {t('content.tabFile')}
+              </button>
+              <button
+                className={`btn btn-link flex-fill py-2 text-decoration-none rounded-0 ${activeTab === 'url' ? 'fw-bold border-bottom border-2 border-primary text-primary' : 'text-muted'}`}
+                onClick={() => setActiveTab('url')}
+              >
+                <FaGlobe className="me-1" />
+                {t('content.tabUrl')}
+              </button>
+            </div>
+
+            <div className="p-3">
+              {activeTab === 'file' ? (
+                <>
+                  <div
+                    className={`border border-2 border-dashed rounded p-4 text-center ${dragOver ? 'border-primary bg-light' : 'border-secondary'}`}
+                    style={{ cursor: 'pointer', transition: 'all 0.2s' }}
+                    onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setDragOver(false)
+                      onUpload(e.dataTransfer.files)
+                      onClose()
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    <FaCloudUploadAlt size={32} className="text-muted mb-2" />
+                    <p className="mb-1 fw-medium">
+                      {dragOver ? t('content.dropzoneActive') : t('content.dropzone')}
+                    </p>
+                    <small className="text-muted">{t('content.supportedFormats')}</small>
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      onUpload(e.target.files)
+                      onClose()
+                      if (fileInputRef.current) fileInputRef.current.value = ''
+                    }}
+                  />
+                </>
+              ) : (
+                <form onSubmit={handleUrlSubmit}>
+                  <div className="mb-3">
+                    <label className="form-label fw-semibold">{t('content.urlLabel')}</label>
+                    <input
+                      type="url"
+                      className="form-control"
+                      value={urlValue}
+                      onChange={(e) => setUrlValue(e.target.value)}
+                      placeholder="https://example.com"
+                      required
+                    />
+                  </div>
+                  <div className="mb-3">
+                    <label className="form-label fw-semibold">{t('content.nameLabel')}</label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={urlName}
+                      onChange={(e) => setUrlName(e.target.value)}
+                      placeholder={t('content.namePlaceholder')}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="fm-btn-primary w-100"
+                    disabled={addingUrl || !urlValue}
+                  >
+                    <FaPlus />
+                    {addingUrl ? t('common.loading') : t('content.addUrl')}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ===== Content Page ===== */
+
+type FilterType = 'all' | 'video' | 'image' | 'web'
 
 const ContentPage: React.FC = () => {
   const { t } = useTranslation()
@@ -326,16 +466,19 @@ const ContentPage: React.FC = () => {
   const [files, setFiles] = useState<MediaFile[]>([])
   const [loadingFiles, setLoadingFiles] = useState(true)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
-  const [dragOver, setDragOver] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [previewFile, setPreviewFile] = useState<MediaFile | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [showAddModal, setShowAddModal] = useState(false)
 
-  // Add URL form
-  const [newUrl, setNewUrl] = useState('')
-  const [newUrlName, setNewUrlName] = useState('')
-  const [addingUrl, setAddingUrl] = useState(false)
+  // Filters
+  const [activeFilter, setActiveFilter] = useState<FilterType>('all')
+
+  // Folders
+  const [folders, setFolders] = useState<MediaFolder[]>([])
+  const [activeFolder, setActiveFolder] = useState<string | null>(null) // null = all, 'none' = no folder, uuid = specific
+  const [showNewFolder, setShowNewFolder] = useState(false)
+  const [newFolderName, setNewFolderName] = useState('')
 
   const loadFiles = useCallback(async () => {
     try {
@@ -348,9 +491,19 @@ const ContentPage: React.FC = () => {
     }
   }, [])
 
+  const loadFolders = useCallback(async () => {
+    try {
+      const data = await foldersApi.list()
+      setFolders(data)
+    } catch {
+      // silently fail
+    }
+  }, [])
+
   useEffect(() => {
     loadFiles()
-  }, [loadFiles])
+    loadFolders()
+  }, [loadFiles, loadFolders])
 
   // Auto-refresh while any file is processing
   useEffect(() => {
@@ -360,17 +513,19 @@ const ContentPage: React.FC = () => {
     return () => clearInterval(interval)
   }, [files, loadFiles])
 
-  // Close modal on Escape
+  // Close modals on Escape
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && previewFile) setPreviewFile(null)
+      if (e.key === 'Escape') {
+        if (previewFile) setPreviewFile(null)
+        if (showAddModal) setShowAddModal(false)
+      }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [previewFile])
+  }, [previewFile, showAddModal])
 
-  // --- Upload handlers ---
-
+  // --- Upload handler ---
   const handleUpload = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return
     for (let i = 0; i < fileList.length; i++) {
@@ -396,36 +551,20 @@ const ContentPage: React.FC = () => {
             showConfirmButton: false,
           })
         } else {
-          Swal.fire({
-            icon: 'error',
-            title: t('common.error'),
-            text: msg,
-          })
+          Swal.fire({ icon: 'error', title: t('common.error'), text: msg })
         }
       } finally {
         setUploadProgress(null)
       }
     }
     loadFiles()
-    if (fileInputRef.current) fileInputRef.current.value = ''
-  }
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault()
-    setDragOver(false)
-    handleUpload(e.dataTransfer.files)
+    loadFolders()
   }
 
   // --- Add URL handler ---
-
-  const handleAddUrl = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newUrl) return
-    setAddingUrl(true)
+  const handleAddUrl = async (url: string, name: string) => {
     try {
-      await mediaApi.addUrl(newUrl, newUrlName || undefined)
-      setNewUrl('')
-      setNewUrlName('')
+      await mediaApi.addUrl(url, name || undefined)
       loadFiles()
       Swal.fire({
         icon: 'success',
@@ -440,20 +579,18 @@ const ContentPage: React.FC = () => {
         Swal.fire({
           icon: 'info',
           title: t('content.duplicateTitle'),
-          text: t('content.duplicateText', { name: newUrlName || newUrl }),
+          text: t('content.duplicateText', { name: name || url }),
           timer: 3000,
           showConfirmButton: false,
         })
       } else {
         Swal.fire({ icon: 'error', title: t('common.error'), text: msg })
       }
-    } finally {
-      setAddingUrl(false)
+      throw err
     }
   }
 
   // --- Rename / Delete ---
-
   const handleRenameStart = (e: React.MouseEvent, file: MediaFile) => {
     e.stopPropagation()
     setEditingId(file.id)
@@ -485,6 +622,7 @@ const ContentPage: React.FC = () => {
       try {
         await mediaApi.delete(file.id)
         loadFiles()
+        loadFolders()
         Swal.fire({
           icon: 'success',
           title: t('content.deleted'),
@@ -497,130 +635,99 @@ const ContentPage: React.FC = () => {
     }
   }
 
-  const fileCount = files.filter((f) => f.file).length
-  const urlCount = files.filter((f) => f.source_url).length
+  // --- Folder operations ---
+  const handleCreateFolder = async () => {
+    if (!newFolderName.trim()) return
+    try {
+      await foldersApi.create(newFolderName.trim())
+      setNewFolderName('')
+      setShowNewFolder(false)
+      loadFolders()
+      Swal.fire({ icon: 'success', title: t('content.folderCreated'), timer: 1200, showConfirmButton: false })
+    } catch (err) {
+      Swal.fire({ icon: 'error', title: t('common.error'), text: String(err) })
+    }
+  }
+
+  const handleDeleteFolder = async (e: React.MouseEvent, folder: MediaFolder) => {
+    e.stopPropagation()
+    const result = await Swal.fire({
+      icon: 'warning',
+      title: t('common.confirm'),
+      text: t('content.confirmDeleteFolder'),
+      showCancelButton: true,
+      confirmButtonText: t('common.delete'),
+      cancelButtonText: t('common.cancel'),
+      confirmButtonColor: '#dc3545',
+    })
+    if (result.isConfirmed) {
+      try {
+        await foldersApi.delete(folder.id)
+        if (activeFolder === folder.id) setActiveFolder(null)
+        loadFolders()
+        loadFiles()
+        Swal.fire({ icon: 'success', title: t('content.folderDeleted'), timer: 1200, showConfirmButton: false })
+      } catch (err) {
+        Swal.fire({ icon: 'error', title: t('common.error'), text: String(err) })
+      }
+    }
+  }
+
+  const handleMoveToFolder = async (fileId: string, folderId: string | null) => {
+    try {
+      await mediaApi.moveToFolder(fileId, folderId)
+      loadFiles()
+      loadFolders()
+    } catch (err) {
+      Swal.fire({ icon: 'error', title: t('common.error'), text: String(err) })
+    }
+  }
+
+  // --- Filtering ---
+  const filteredFiles = files.filter((f) => {
+    if (activeFilter !== 'all' && f.file_type !== activeFilter) return false
+    if (activeFolder === 'none' && f.folder !== null) return false
+    if (activeFolder && activeFolder !== 'none' && f.folder !== activeFolder) return false
+    return true
+  })
+
+  const filterButtons: { key: FilterType; icon: React.ReactNode; label: string }[] = [
+    { key: 'all', icon: null, label: t('content.filterAll') },
+    { key: 'video', icon: <FaVideo />, label: t('content.filterVideo') },
+    { key: 'image', icon: <FaImage />, label: t('content.filterImage') },
+    { key: 'web', icon: <FaGlobe />, label: t('content.filterWeb') },
+  ]
 
   return (
     <div>
+      {/* Page header */}
       <div className="fm-page-header">
         <div>
           <h1 className="page-title">
             <FaPhotoVideo className="page-icon" />
             {t('content.title')}
           </h1>
-          <p className="page-subtitle">{t('content.subtitle')}</p>
         </div>
+        <button className="fm-btn-primary" onClick={() => setShowAddModal(true)}>
+          <FaPlus />
+          {t('content.add')}
+        </button>
       </div>
 
-      {/* ===== TOP: Upload + Add URL (equal width & height) ===== */}
-      <div className="row g-4 mb-4" style={{ alignItems: 'stretch' }}>
-        {/* Upload files */}
-        <div className="col-lg-6 d-flex">
-          <div className="fm-card fm-card-accent d-flex flex-column w-100">
-            <div className="fm-card-header">
-              <h5 className="card-title">{t('content.uploadFiles')}</h5>
-            </div>
-            <div className="fm-card-body d-flex flex-column flex-grow-1">
-              <div
-                className={`border border-2 border-dashed rounded p-4 text-center d-flex flex-column align-items-center justify-content-center flex-grow-1 ${
-                  dragOver ? 'border-primary bg-light' : 'border-secondary'
-                }`}
-                style={{ cursor: 'pointer', transition: 'all 0.2s', minHeight: '160px' }}
-                onDragOver={(e) => {
-                  e.preventDefault()
-                  setDragOver(true)
-                }}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={handleDrop}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <FaCloudUploadAlt
-                  size={40}
-                  className="text-muted mb-2"
-                />
-                <p className="mb-1 fw-medium">
-                  {dragOver ? t('content.dropzoneActive') : t('content.dropzone')}
-                </p>
-                <small className="text-muted">
-                  {t('content.supportedFormats')}
-                </small>
-              </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                style={{ display: 'none' }}
-                onChange={(e) => handleUpload(e.target.files)}
-              />
-
-              {uploadProgress !== null && (
-                <div className="mt-3">
-                  <div className="d-flex justify-content-between mb-1">
-                    <small>{t('content.uploading')}</small>
-                    <small>{uploadProgress}%</small>
-                  </div>
-                  <div className="progress" style={{ height: '6px' }}>
-                    <div
-                      className="progress-bar"
-                      style={{ width: `${uploadProgress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
+      {/* Upload progress bar */}
+      {uploadProgress !== null && (
+        <div className="mb-3">
+          <div className="d-flex justify-content-between mb-1">
+            <small>{t('content.uploading')}</small>
+            <small>{uploadProgress}%</small>
+          </div>
+          <div className="progress" style={{ height: '6px' }}>
+            <div className="progress-bar" style={{ width: `${uploadProgress}%` }} />
           </div>
         </div>
+      )}
 
-        {/* Add URL */}
-        <div className="col-lg-6 d-flex">
-          <div className="fm-card fm-card-accent-purple d-flex flex-column w-100">
-            <div className="fm-card-header">
-              <h5 className="card-title">{t('content.addWebPage')}</h5>
-            </div>
-            <div className="fm-card-body d-flex flex-column flex-grow-1">
-              <form onSubmit={handleAddUrl} className="d-flex flex-column flex-grow-1">
-                <div className="mb-3">
-                  <label className="form-label fw-semibold">
-                    {t('content.urlLabel')}
-                  </label>
-                  <input
-                    type="url"
-                    className="form-control"
-                    value={newUrl}
-                    onChange={(e) => setNewUrl(e.target.value)}
-                    placeholder="https://example.com/page.html"
-                    required
-                  />
-                </div>
-                <div className="mb-3">
-                  <label className="form-label fw-semibold">
-                    {t('content.nameLabel')}
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={newUrlName}
-                    onChange={(e) => setNewUrlName(e.target.value)}
-                    placeholder={t('content.namePlaceholder')}
-                  />
-                </div>
-                <div className="mt-auto">
-                  <button
-                    type="submit"
-                    className="fm-btn-primary w-100"
-                    disabled={addingUrl || !newUrl}
-                  >
-                    <FaPlus />
-                    {addingUrl ? t('common.loading') : t('content.addUrl')}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ===== CONTENT LIBRARY ===== */}
+      {/* Content Library */}
       <div className="fm-card fm-card-accent">
         <div className="fm-card-header">
           <h5 className="card-title">
@@ -629,29 +736,150 @@ const ContentPage: React.FC = () => {
               {files.length}
             </span>
           </h5>
-          {files.length > 0 && (
-            <div className="card-actions">
-              <span className="badge bg-info me-1">
-                <FaFile style={{ fontSize: '0.6rem' }} /> {fileCount}
-              </span>
-              <span className="badge bg-primary">
-                <FaGlobe style={{ fontSize: '0.6rem' }} /> {urlCount}
-              </span>
-            </div>
-          )}
         </div>
         <div className="fm-card-body">
+          {/* Type filters */}
+          <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
+            {filterButtons.map((fb) => (
+              <button
+                key={fb.key}
+                className={`btn btn-sm ${activeFilter === fb.key ? 'btn-primary' : 'btn-outline-secondary'}`}
+                style={{ borderRadius: '20px', fontSize: '0.78rem', padding: '3px 12px' }}
+                onClick={() => setActiveFilter(fb.key)}
+              >
+                {fb.icon && <span className="me-1">{fb.icon}</span>}
+                {fb.label}
+              </button>
+            ))}
+            {activeFolder && (
+              <button
+                className="btn btn-sm btn-outline-secondary"
+                style={{ borderRadius: '20px', fontSize: '0.78rem', padding: '3px 12px' }}
+                onClick={() => setActiveFolder(null)}
+              >
+                <FaTimes className="me-1" style={{ fontSize: '0.6rem' }} />
+                {activeFolder === 'none' ? t('content.noFolder') : folders.find(f => f.id === activeFolder)?.name}
+              </button>
+            )}
+            {activeFolder && activeFolder !== 'none' && (
+              <button
+                className="btn btn-sm btn-outline-danger ms-auto"
+                style={{ borderRadius: '20px', fontSize: '0.78rem', padding: '3px 12px' }}
+                onClick={(e) => {
+                  const folder = folders.find(f => f.id === activeFolder)
+                  if (folder) handleDeleteFolder(e, folder)
+                }}
+              >
+                <FaTrash className="me-1" style={{ fontSize: '0.6rem' }} />
+                {t('content.deleteFolder')}
+              </button>
+            )}
+          </div>
+
+          {/* Folders grid — Windows-style icons */}
+          <div className="mb-3">
+              <div className="d-flex flex-wrap gap-3 align-items-start">
+                {folders.map((folder) => (
+                  <div
+                    key={folder.id}
+                    className="text-center"
+                    style={{
+                      width: '96px',
+                      cursor: 'pointer',
+                      padding: '8px 4px',
+                      borderRadius: '8px',
+                      border: activeFolder === folder.id ? '2px solid var(--bs-primary)' : '2px solid transparent',
+                      background: activeFolder === folder.id ? 'var(--bs-primary-bg-subtle)' : 'transparent',
+                      transition: 'all 0.15s',
+                    }}
+                    onClick={() => setActiveFolder(activeFolder === folder.id ? null : folder.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      handleDeleteFolder(e as any, folder)
+                    }}
+                    title={`${folder.name} (${folder.file_count})`}
+                  >
+                    {activeFolder === folder.id ? (
+                      <FaFolderOpen style={{ fontSize: '2.4rem', color: '#ffc107' }} />
+                    ) : (
+                      <FaFolder style={{ fontSize: '2.4rem', color: '#ffc107' }} />
+                    )}
+                    <div
+                      className="mt-1"
+                      style={{ fontSize: '0.75rem', lineHeight: '1.2', wordBreak: 'break-word', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+                    >
+                      {folder.name}
+                    </div>
+                    <small className="text-muted" style={{ fontSize: '0.62rem' }}>{folder.file_count}</small>
+                  </div>
+                ))}
+
+                {/* Create new folder */}
+                {showNewFolder ? (
+                  <div className="text-center" style={{ width: '130px', padding: '8px 4px' }}>
+                    <FaFolderPlus style={{ fontSize: '2.4rem', color: 'var(--bs-secondary)' }} />
+                    <div className="mt-1 d-flex gap-1 align-items-center">
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        style={{ fontSize: '0.72rem', padding: '2px 6px' }}
+                        placeholder={t('content.folderName')}
+                        value={newFolderName}
+                        onChange={(e) => setNewFolderName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleCreateFolder()
+                          if (e.key === 'Escape') { setShowNewFolder(false); setNewFolderName('') }
+                        }}
+                        autoFocus
+                      />
+                    </div>
+                    <div className="d-flex gap-1 justify-content-center mt-1">
+                      <button className="btn btn-sm btn-primary py-0 px-2" onClick={handleCreateFolder}>
+                        <FaCheck style={{ fontSize: '0.6rem' }} />
+                      </button>
+                      <button className="btn btn-sm btn-secondary py-0 px-2" onClick={() => { setShowNewFolder(false); setNewFolderName('') }}>
+                        <FaTimes style={{ fontSize: '0.6rem' }} />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="text-center"
+                    style={{
+                      width: '96px',
+                      cursor: 'pointer',
+                      padding: '8px 4px',
+                      borderRadius: '8px',
+                      border: '2px dashed var(--bs-border-color)',
+                      opacity: 0.5,
+                      transition: 'all 0.15s',
+                    }}
+                    onClick={() => setShowNewFolder(true)}
+                    onMouseEnter={(e) => { e.currentTarget.style.opacity = '0.85' }}
+                    onMouseLeave={(e) => { e.currentTarget.style.opacity = '0.5' }}
+                  >
+                    <FaFolderPlus style={{ fontSize: '2.4rem', color: 'var(--bs-secondary)' }} />
+                    <div className="mt-1" style={{ fontSize: '0.72rem', lineHeight: '1.2', color: 'var(--bs-secondary-color)' }}>
+                      {t('content.createFolder')}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {folders.length > 0 && <hr className="my-3" />}
+            </div>
+
+          {/* File grid */}
           {loadingFiles ? (
             <p className="text-muted text-center">{t('common.loading')}</p>
-          ) : files.length === 0 ? (
+          ) : filteredFiles.length === 0 ? (
             <div className="text-center py-4">
               <FaPhotoVideo size={48} className="text-muted mb-3" style={{ display: 'block', margin: '0 auto' }} />
-              <p className="text-muted mb-0">{t('content.empty')}</p>
-              <small className="text-muted">{t('content.emptyHint')}</small>
+              <p className="text-muted mb-0">{files.length === 0 ? t('content.empty') : t('common.noResults')}</p>
+              {files.length === 0 && <small className="text-muted">{t('content.emptyHint')}</small>}
             </div>
           ) : (
             <div className="row g-3">
-              {files.map((file) => (
+              {filteredFiles.map((file) => (
                 <div key={file.id} className="col-6 col-md-4 col-lg-3">
                   <div
                     className="card h-100"
@@ -663,14 +891,12 @@ const ContentPage: React.FC = () => {
                       const card = e.currentTarget
                       card.style.transform = 'translateY(-2px)'
                       card.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)'
-                      // Play video thumbnail
                       const video = card.querySelector<HTMLVideoElement>('.video-thumb')
                       if (video) {
                         video.play().catch(() => {})
                         const playIcon = card.querySelector<HTMLElement>('.video-play-icon')
                         if (playIcon) playIcon.style.opacity = '0'
                       }
-                      // Show expand overlay
                       const overlay = card.querySelector<HTMLElement>('.preview-overlay')
                       if (overlay) overlay.style.opacity = '1'
                     }}
@@ -678,7 +904,6 @@ const ContentPage: React.FC = () => {
                       const card = e.currentTarget
                       card.style.transform = ''
                       card.style.boxShadow = ''
-                      // Pause video thumbnail
                       const video = card.querySelector<HTMLVideoElement>('.video-thumb')
                       if (video) {
                         video.pause()
@@ -686,7 +911,6 @@ const ContentPage: React.FC = () => {
                         const playIcon = card.querySelector<HTMLElement>('.video-play-icon')
                         if (playIcon) playIcon.style.opacity = '1'
                       }
-                      // Hide expand overlay
                       const overlay = card.querySelector<HTMLElement>('.preview-overlay')
                       if (overlay) overlay.style.opacity = '0'
                     }}
@@ -760,6 +984,26 @@ const ContentPage: React.FC = () => {
                           </small>
                         </div>
                       )}
+                      {/* Folder badge on thumbnail */}
+                      {file.folder_name && (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: '6px',
+                            left: '6px',
+                            background: 'rgba(0,0,0,0.6)',
+                            borderRadius: '4px',
+                            padding: '1px 8px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            zIndex: 1,
+                          }}
+                        >
+                          <FaFolder style={{ color: '#ffc107', fontSize: '0.55rem' }} />
+                          <small style={{ color: '#fff', fontSize: '0.6rem' }}>{file.folder_name}</small>
+                        </div>
+                      )}
                     </div>
                     <div className="card-body p-2">
                       {editingId === file.id ? (
@@ -775,16 +1019,10 @@ const ContentPage: React.FC = () => {
                             }}
                             autoFocus
                           />
-                          <button
-                            className="btn btn-sm btn-success"
-                            onClick={() => handleRenameSave(file.id)}
-                          >
+                          <button className="btn btn-sm btn-success" onClick={() => handleRenameSave(file.id)}>
                             <FaCheck />
                           </button>
-                          <button
-                            className="btn btn-sm btn-secondary"
-                            onClick={() => setEditingId(null)}
-                          >
+                          <button className="btn btn-sm btn-secondary" onClick={() => setEditingId(null)}>
                             <FaTimes />
                           </button>
                         </div>
@@ -797,26 +1035,33 @@ const ContentPage: React.FC = () => {
                           {file.name}
                         </div>
                       )}
-                      <div
-                        className="d-flex align-items-center gap-1 mt-1"
-                        style={{ fontSize: '0.7rem' }}
-                      >
+                      <div className="d-flex align-items-center gap-1 mt-1" style={{ fontSize: '0.7rem' }}>
                         <FileTypeIcon type={file.file_type} />
                         {file.file_size > 0 ? (
-                          <span className="text-muted">
-                            {formatFileSize(file.file_size)}
-                          </span>
+                          <span className="text-muted">{formatFileSize(file.file_size)}</span>
                         ) : file.source_url ? (
-                          <span className="text-muted">
-                            {getDomain(file.source_url)}
-                          </span>
+                          <span className="text-muted">{getDomain(file.source_url)}</span>
                         ) : (
-                          <span className="text-muted">
-                            {file.file_type.toUpperCase()}
-                          </span>
+                          <span className="text-muted">{file.file_type.toUpperCase()}</span>
                         )}
                       </div>
-                      <div className="d-flex gap-1 mt-2" onClick={(e) => e.stopPropagation()}>
+                      {/* Folder select */}
+                      {folders.length > 0 && (
+                        <div className="mt-1" onClick={(e) => e.stopPropagation()}>
+                          <select
+                            className="form-select form-select-sm"
+                            style={{ fontSize: '0.7rem', padding: '2px 24px 2px 6px', borderRadius: '4px', color: file.folder ? 'var(--bs-body-color)' : 'var(--bs-secondary)' }}
+                            value={file.folder || ''}
+                            onChange={(e) => handleMoveToFolder(file.id, e.target.value || null)}
+                          >
+                            <option value="">{t('content.noFolder')}</option>
+                            {folders.map((f) => (
+                              <option key={f.id} value={f.id}>{f.name}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                      <div className="d-flex gap-1 mt-1" onClick={(e) => e.stopPropagation()}>
                         {file.source_url && (
                           <a
                             href={file.source_url}
@@ -854,6 +1099,14 @@ const ContentPage: React.FC = () => {
 
       {/* Preview Modal */}
       <PreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+
+      {/* Add Content Modal */}
+      <AddContentModal
+        show={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        onUpload={handleUpload}
+        onAddUrl={handleAddUrl}
+      />
     </div>
   )
 }

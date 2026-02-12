@@ -1,20 +1,38 @@
 import logging
 
+from django.db.models import Count
 from rest_framework import parsers, serializers, status, viewsets
 from rest_framework.response import Response
 
-from .models import DeployTask, MediaFile, detect_file_type
-from .serializers import DeployTaskSerializer, MediaFileSerializer
+from .models import DeployTask, MediaFile, MediaFolder, detect_file_type
+from .serializers import DeployTaskSerializer, MediaFileSerializer, MediaFolderSerializer
 from .tasks import _is_safe_url, execute_deploy, fetch_og_image_task, generate_image_thumbnail, transcode_video
 
 logger = logging.getLogger(__name__)
 
 
+class MediaFolderViewSet(viewsets.ModelViewSet):
+    """ViewSet for managing media folders."""
+    queryset = MediaFolder.objects.annotate(file_count=Count('files'))
+    serializer_class = MediaFolderSerializer
+
+
 class MediaFileViewSet(viewsets.ModelViewSet):
     """ViewSet for managing uploaded media files."""
-    queryset = MediaFile.objects.all()
     serializer_class = MediaFileSerializer
     parser_classes = [parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser]
+
+    def get_queryset(self):
+        qs = MediaFile.objects.select_related('folder').all()
+        folder = self.request.query_params.get('folder')
+        if folder == 'none':
+            qs = qs.filter(folder__isnull=True)
+        elif folder:
+            qs = qs.filter(folder_id=folder)
+        file_type = self.request.query_params.get('file_type')
+        if file_type:
+            qs = qs.filter(file_type=file_type)
+        return qs
 
     def perform_create(self, serializer):
         uploaded_file = self.request.FILES.get('file')

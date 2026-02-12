@@ -13,6 +13,7 @@ import {
   FaMicrochip,
   FaNetworkWired,
   FaCamera,
+  FaCog,
   FaExpand,
   FaGlobe,
   FaVideo,
@@ -29,10 +30,16 @@ import {
   FaChevronRight,
   FaBackward,
   FaForward,
+  FaSortUp,
+  FaSortDown,
+  FaSort,
+  FaFolder,
+  FaFolderOpen,
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
-import { players as playersApi, media as mediaApi } from '@/services/api'
-import type { Player, PlayerInfo, PlayerAsset, MediaFile } from '@/types'
+import { players as playersApi, media as mediaApi, folders as foldersApi, schedule as scheduleApi } from '@/services/api'
+import type { Player, PlayerInfo, PlayerAsset, MediaFile, MediaFolder } from '@/types'
+import { PlayerSchedule } from './player-schedule'
 
 const getAssetTypeIcon = (mimetype: string) => {
   if (!mimetype) return <FaFile />
@@ -127,6 +134,9 @@ const computeEndDate = (startDate: string, startTime: string, playFor: string): 
   }
 }
 
+type SortField = 'name' | 'duration' | 'mimetype' | 'start_date' | 'end_date'
+type SortDir = 'asc' | 'desc'
+
 const PlayerDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -164,12 +174,87 @@ const PlayerDetail: React.FC = () => {
   const [contentFiles, setContentFiles] = useState<MediaFile[]>([])
   const [contentLoading, setContentLoading] = useState(false)
   const [deployingId, setDeployingId] = useState<string | null>(null)
+  const [contentFolders, setContentFolders] = useState<MediaFolder[]>([])
+  const [contentFilterType, setContentFilterType] = useState<'all' | 'video' | 'image' | 'web'>('all')
+  const [contentFilterFolder, setContentFilterFolder] = useState<string | null>(null)
 
   // Asset preview state
   const [previewAsset, setPreviewAsset] = useState<PlayerAsset | null>(null)
   const [hoveredAsset, setHoveredAsset] = useState<PlayerAsset | null>(null)
   const [hoverRect, setHoverRect] = useState<DOMRect | null>(null)
   const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Schedule mode detection
+  const [scheduleEnabled, setScheduleEnabled] = useState(false)
+  const handleScheduleChange = useCallback((enabled: boolean) => setScheduleEnabled(enabled), [])
+
+  // Player settings modal state
+  const [showSettingsModal, setShowSettingsModal] = useState(false)
+  const [deviceSettings, setDeviceSettings] = useState<Record<string, any> | null>(null)
+  const [settingsLoading, setSettingsLoading] = useState(false)
+  const [settingsSaving, setSettingsSaving] = useState(false)
+  const [settingsForm, setSettingsForm] = useState({
+    player_name: '',
+    default_duration: '',
+    default_streaming_duration: '',
+    audio_output: 'hdmi',
+    date_format: 'mm/dd/yyyy',
+    resolution: '',
+    show_splash: true,
+    default_assets: false,
+    shuffle_playlist: false,
+    use_24_hour_clock: false,
+    debug_logging: false,
+  })
+
+  // Sorting
+  const [sortField, setSortField] = useState<SortField | null>(null)
+  const [sortDir, setSortDir] = useState<SortDir>('asc')
+
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir(prev => prev === 'asc' ? 'desc' : 'asc')
+    } else {
+      setSortField(field)
+      setSortDir('asc')
+    }
+  }
+
+  const sortAssets = (list: PlayerAsset[]): PlayerAsset[] => {
+    if (!sortField) return list
+    const sorted = [...list].sort((a, b) => {
+      let cmp = 0
+      switch (sortField) {
+        case 'name':
+          cmp = (a.name || '').localeCompare(b.name || '')
+          break
+        case 'duration': {
+          const da = typeof a.duration === 'string' ? parseFloat(a.duration) || 0 : (a.duration || 0)
+          const db = typeof b.duration === 'string' ? parseFloat(b.duration) || 0 : (b.duration || 0)
+          cmp = da - db
+          break
+        }
+        case 'mimetype':
+          cmp = (a.mimetype || '').localeCompare(b.mimetype || '')
+          break
+        case 'start_date':
+          cmp = (a.start_date || '').localeCompare(b.start_date || '')
+          break
+        case 'end_date':
+          cmp = (a.end_date || '').localeCompare(b.end_date || '')
+          break
+      }
+      return sortDir === 'asc' ? cmp : -cmp
+    })
+    return sorted
+  }
+
+  const SortIcon = ({ field }: { field: SortField }) => {
+    if (sortField !== field) return <FaSort className="ms-1 opacity-25" style={{ fontSize: '0.7em' }} />
+    return sortDir === 'asc'
+      ? <FaSortUp className="ms-1" style={{ fontSize: '0.7em' }} />
+      : <FaSortDown className="ms-1" style={{ fontSize: '0.7em' }} />
+  }
 
   // Media library (loaded once for thumbnail matching)
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([])
@@ -185,6 +270,30 @@ const PlayerDetail: React.FC = () => {
     if (mf && mf.url) return mf.url
     return null
   }, [findMediaFile])
+
+  const renderAssetThumbnail = (asset: PlayerAsset) => {
+    const mf = findMediaFile(asset)
+    const mt = (asset.mimetype || '').toLowerCase()
+    const thumbStyle: React.CSSProperties = { width: 64, aspectRatio: '16/9', objectFit: 'cover', borderRadius: 4, display: 'block' }
+
+    if (mt === 'image' && mf?.url) {
+      return <img src={mf.url} alt="" style={thumbStyle} />
+    }
+    if (mt === 'video' && mf?.url) {
+      return <video src={mf.url} muted playsInline preload="metadata" style={{ ...thumbStyle, background: '#000' }} />
+    }
+    if (mf?.thumbnail_url) {
+      return <img src={mf.thumbnail_url} alt="" style={thumbStyle} />
+    }
+    return (
+      <div
+        className="d-flex align-items-center justify-content-center text-muted"
+        style={{ ...thumbStyle, background: 'var(--bs-tertiary-bg, #f0f0f0)', fontSize: '0.9rem' }}
+      >
+        {getAssetTypeIcon(asset.mimetype)}
+      </div>
+    )
+  }
 
   const loadAssets = useCallback(async () => {
     if (!id) return
@@ -262,6 +371,14 @@ const PlayerDetail: React.FC = () => {
   useEffect(() => {
     mediaApi.list().then(files => setMediaFiles(files)).catch(() => {})
   }, [])
+
+  // Detect schedule mode
+  useEffect(() => {
+    if (!id || !player?.is_online) return
+    scheduleApi.getStatus(id).then(s => {
+      setScheduleEnabled(s.schedule_enabled)
+    }).catch(() => {})
+  }, [id, player])
 
   // Close preview modal on Escape
   useEffect(() => {
@@ -463,19 +580,97 @@ const PlayerDetail: React.FC = () => {
     }
   }
 
+  // Open player settings modal
+  const handleOpenSettings = async () => {
+    if (!id) return
+    setShowSettingsModal(true)
+    setSettingsLoading(true)
+    try {
+      const data = await playersApi.getSettings(id)
+      setDeviceSettings(data)
+      setSettingsForm({
+        player_name: player?.name || data.player_name || '',
+        default_duration: String(data.default_duration ?? ''),
+        default_streaming_duration: String(data.default_streaming_duration ?? ''),
+        audio_output: data.audio_output || 'hdmi',
+        date_format: data.date_format || 'mm/dd/yyyy',
+        resolution: data.resolution || '',
+        show_splash: !!data.show_splash,
+        default_assets: !!data.default_assets,
+        shuffle_playlist: !!data.shuffle_playlist,
+        use_24_hour_clock: !!data.use_24_hour_clock,
+        debug_logging: !!data.debug_logging,
+      })
+    } catch {
+      Swal.fire({ icon: 'error', title: t('common.error'), text: t('playerSettings.loadError') })
+      setShowSettingsModal(false)
+    } finally {
+      setSettingsLoading(false)
+    }
+  }
+
+  // Save player settings
+  const handleSaveSettings = async () => {
+    if (!id) return
+    setSettingsSaving(true)
+    try {
+      const payload: Record<string, any> = {
+        player_name: settingsForm.player_name,
+        default_duration: settingsForm.default_duration ? parseInt(settingsForm.default_duration, 10) : 0,
+        default_streaming_duration: settingsForm.default_streaming_duration ? parseInt(settingsForm.default_streaming_duration, 10) : 0,
+        audio_output: settingsForm.audio_output,
+        date_format: settingsForm.date_format,
+        resolution: settingsForm.resolution,
+        show_splash: settingsForm.show_splash,
+        default_assets: settingsForm.default_assets,
+        shuffle_playlist: settingsForm.shuffle_playlist,
+        use_24_hour_clock: settingsForm.use_24_hour_clock,
+        debug_logging: settingsForm.debug_logging,
+      }
+      // Save to player device
+      await playersApi.saveSettings(id, payload)
+      // Sync player name to fleet manager if changed
+      if (settingsForm.player_name && settingsForm.player_name !== player?.name) {
+        try {
+          const updated = await playersApi.partialUpdate(id, { name: settingsForm.player_name } as any)
+          setPlayer(updated)
+        } catch {
+          // Non-fatal: device settings saved, fleet manager name sync failed
+        }
+      }
+      setShowSettingsModal(false)
+      Swal.fire({ icon: 'success', title: t('playerSettings.saveSuccess'), timer: 1500, showConfirmButton: false })
+    } catch {
+      Swal.fire({ icon: 'error', title: t('playerSettings.saveError') })
+    } finally {
+      setSettingsSaving(false)
+    }
+  }
+
   // Open content picker
   const handleOpenContentPicker = async () => {
     setShowContentModal(true)
     setContentLoading(true)
+    setContentFilterType('all')
+    setContentFilterFolder(null)
     try {
-      const files = await mediaApi.list()
+      const [files, flds] = await Promise.all([mediaApi.list(), foldersApi.list()])
       setContentFiles(files)
+      setContentFolders(flds)
     } catch {
       setContentFiles([])
+      setContentFolders([])
     } finally {
       setContentLoading(false)
     }
   }
+
+  const filteredContentFiles = contentFiles.filter((f) => {
+    if (contentFilterType !== 'all' && f.file_type !== contentFilterType) return false
+    if (contentFilterFolder === 'none' && f.folder !== null) return false
+    if (contentFilterFolder && contentFilterFolder !== 'none' && f.folder !== contentFilterFolder) return false
+    return true
+  })
 
   // Deploy content to player
   const handleDeployContent = async (file: MediaFile) => {
@@ -545,72 +740,50 @@ const PlayerDetail: React.FC = () => {
     return <FaFile className="me-2 text-secondary" />
   }
 
-  const renderAssetsTable = (assetList: PlayerAsset[], title: string) => (
+  const renderSimpleAssetsTable = (assetList: PlayerAsset[]) => {
+    const sorted = sortAssets(assetList)
+    return (
     <div className="fm-card fm-card-accent-purple mb-3">
       <div className="fm-card-header d-flex justify-content-between align-items-center">
         <h5 className="card-title mb-0">
-          {title}
+          {t('players.assets')}
           <span className="badge bg-secondary ms-2">{assetList.length}</span>
         </h5>
-        {title === t('assets.activeAssets') && (
-          <div className="d-flex gap-2 align-items-center">
-            <button
-              className="fm-btn-accent fm-btn-sm"
-              onClick={() => handlePlaybackControl('previous')}
-              disabled={!player.is_online}
-              title={t('assets.previous')}
-            >
-              <FaBackward className="me-1" />
-              {t('assets.previous')}
-            </button>
-            <button
-              className="fm-btn-accent fm-btn-sm"
-              onClick={() => handlePlaybackControl('next')}
-              disabled={!player.is_online}
-              title={t('assets.next')}
-            >
-              <FaForward className="me-1" />
-              {t('assets.next')}
-            </button>
-            <button
-              className="fm-btn-primary fm-btn-sm"
-              onClick={handleOpenContentPicker}
-              disabled={!player.is_online}
-            >
-              <FaPlus className="me-1" />
-              {t('assets.addFromContent')}
-            </button>
-          </div>
-        )}
+        <button
+          className="fm-btn-primary fm-btn-sm"
+          onClick={handleOpenContentPicker}
+          disabled={!player.is_online}
+        >
+          <FaPlus className="me-1" />
+          {t('assets.addFromContent')}
+        </button>
       </div>
       <div className="fm-card-body p-0">
         {assetList.length > 0 ? (
           <div className="table-responsive">
           <table className="fm-table" style={{ tableLayout: 'fixed', width: '100%' }}>
             <colgroup>
-              <col style={{ width: '30%' }} />
-              <col style={{ width: '17%' }} />
-              <col style={{ width: '17%' }} />
-              <col style={{ width: '10%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '14%' }} />
+              <col style={{ width: '72px' }} />
+              <col />
+              <col style={{ width: '15%' }} />
+              <col style={{ width: '15%' }} />
+              <col style={{ width: '25%' }} />
             </colgroup>
             <thead>
               <tr>
-                <th>{t('assets.name')}</th>
-                <th>{t('assets.startDate')}</th>
-                <th>{t('assets.endDate')}</th>
-                <th>{t('assets.duration')}</th>
-                <th>{t('assets.activity')}</th>
+                <th></th>
+                <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => handleSort('name')}>{t('assets.name')}<SortIcon field="name" /></th>
+                <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => handleSort('duration')}>{t('assets.duration')}<SortIcon field="duration" /></th>
+                <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => handleSort('mimetype')}>{t('schedule.type')}<SortIcon field="mimetype" /></th>
                 <th>{t('assets.actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {assetList.map((asset) => (
+              {sorted.map((asset) => (
                 <tr key={asset.asset_id}>
+                  <td>{renderAssetThumbnail(asset)}</td>
                   <td>
                     <div
-                      className="d-flex align-items-center gap-2"
                       style={{ overflow: 'hidden', cursor: 'pointer' }}
                       onClick={() => setPreviewAsset(asset)}
                       onMouseEnter={(e) => {
@@ -622,9 +795,114 @@ const PlayerDetail: React.FC = () => {
                         hoverTimeoutRef.current = setTimeout(() => setHoveredAsset(null), 200)
                       }}
                     >
-                      <span className="text-muted flex-shrink-0" style={{ fontSize: '14px' }}>
-                        {getAssetTypeIcon(asset.mimetype)}
+                      <span
+                        className="fw-semibold text-truncate"
+                        style={{ textDecoration: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: '3px' }}
+                      >
+                        {asset.name || 'Untitled'}
                       </span>
+                    </div>
+                  </td>
+                  <td className="text-nowrap"><small>{formatDuration(asset.duration, t)}</small></td>
+                  <td>
+                    <span className="badge bg-secondary">
+                      {getMimetypeLabel(asset.mimetype)}
+                    </span>
+                  </td>
+                  <td>
+                    <div className="d-flex gap-1">
+                      <button
+                        className="fm-btn-outline fm-btn-sm"
+                        onClick={() => handleOpenEdit(asset)}
+                        title={t('assets.editAsset')}
+                      >
+                        <FaEdit />
+                      </button>
+                      <button
+                        className="fm-btn-danger fm-btn-sm"
+                        onClick={() => handleDeleteAsset(asset)}
+                        title={t('assets.deleteAsset')}
+                      >
+                        <FaTrash />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          </div>
+        ) : (
+          <div className="p-4 text-center text-muted">
+            {t('common.noResults')}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+  }
+
+  const renderAssetsTable = (assetList: PlayerAsset[], title: string) => {
+    const sorted = sortAssets(assetList)
+    return (
+    <div className="fm-card fm-card-accent-purple mb-3">
+      <div className="fm-card-header d-flex justify-content-between align-items-center">
+        <h5 className="card-title mb-0">
+          {title}
+          <span className="badge bg-secondary ms-2">{assetList.length}</span>
+        </h5>
+        {title === t('assets.activeAssets') && (
+          <button
+            className="fm-btn-primary fm-btn-sm"
+            onClick={handleOpenContentPicker}
+            disabled={!player.is_online}
+          >
+            <FaPlus className="me-1" />
+            {t('assets.addFromContent')}
+          </button>
+        )}
+      </div>
+      <div className="fm-card-body p-0">
+        {assetList.length > 0 ? (
+          <div className="table-responsive">
+          <table className="fm-table" style={{ tableLayout: 'fixed', width: '100%' }}>
+            <colgroup>
+              <col style={{ width: '72px' }} />
+              <col />
+              <col style={{ width: '17%' }} />
+              <col style={{ width: '17%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '14%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th></th>
+                <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => handleSort('name')}>{t('assets.name')}<SortIcon field="name" /></th>
+                <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => handleSort('start_date')}>{t('assets.startDate')}<SortIcon field="start_date" /></th>
+                <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => handleSort('end_date')}>{t('assets.endDate')}<SortIcon field="end_date" /></th>
+                <th style={{ cursor: 'pointer', userSelect: 'none' }} onClick={() => handleSort('duration')}>{t('assets.duration')}<SortIcon field="duration" /></th>
+                <th>{t('assets.activity')}</th>
+                <th>{t('assets.actions')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((asset) => (
+                <tr key={asset.asset_id}>
+                  <td>{renderAssetThumbnail(asset)}</td>
+                  <td>
+                    <div
+                      style={{ overflow: 'hidden', cursor: 'pointer' }}
+                      onClick={() => setPreviewAsset(asset)}
+                      onMouseEnter={(e) => {
+                        if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current)
+                        setHoveredAsset(asset)
+                        setHoverRect(e.currentTarget.getBoundingClientRect())
+                      }}
+                      onMouseLeave={() => {
+                        hoverTimeoutRef.current = setTimeout(() => setHoveredAsset(null), 200)
+                      }}
+                    >
                       <span
                         className="fw-semibold text-truncate"
                         style={{ textDecoration: 'underline', textDecorationStyle: 'dotted', textUnderlineOffset: '3px' }}
@@ -682,6 +960,7 @@ const PlayerDetail: React.FC = () => {
       </div>
     </div>
   )
+  }
 
   return (
     <div>
@@ -689,7 +968,7 @@ const PlayerDetail: React.FC = () => {
         <div>
           <button
             className="fm-btn-outline fm-btn-sm me-3"
-            onClick={() => navigate('/players')}
+            onClick={() => navigate('/')}
           >
             <FaArrowLeft />
           </button>
@@ -737,21 +1016,13 @@ const PlayerDetail: React.FC = () => {
         <div className="fm-card-header d-flex justify-content-between align-items-center">
           <h5 className="card-title mb-0">{t('players.info')}</h5>
           <button
-            className="fm-btn-primary fm-btn-sm"
-            onClick={handleScreenshot}
-            disabled={screenshotLoading || !player.is_online}
+            className="fm-btn-outline fm-btn-sm"
+            onClick={handleOpenSettings}
+            disabled={!player.is_online}
+            title={t('playerSettings.title')}
           >
-            {screenshotLoading ? (
-              <>
-                <span className="spinner-border spinner-border-sm me-1" />
-                {t('players.screenshotLoading')}
-              </>
-            ) : (
-              <>
-                <FaCamera className="me-1" />
-                {t('players.takeScreenshot')}
-              </>
-            )}
+            <FaCog className="me-1" />
+            {t('playerSettings.title')}
           </button>
         </div>
         <div className="fm-card-body">
@@ -812,6 +1083,40 @@ const PlayerDetail: React.FC = () => {
                   </small>
                 </div>
               )}
+              {/* Playback controls under screenshot */}
+              <div className="d-flex justify-content-center gap-2 mt-2">
+                <button
+                  className="fm-btn-accent fm-btn-sm"
+                  onClick={() => handlePlaybackControl('previous')}
+                  disabled={!player.is_online}
+                  title={t('assets.previous')}
+                >
+                  <FaBackward className="me-1" />
+                  {t('assets.previous')}
+                </button>
+                <button
+                  className="fm-btn-primary fm-btn-sm"
+                  onClick={handleScreenshot}
+                  disabled={screenshotLoading || !player.is_online}
+                  title={t('players.takeScreenshot')}
+                >
+                  {screenshotLoading ? (
+                    <span className="spinner-border spinner-border-sm me-1" />
+                  ) : (
+                    <FaCamera className="me-1" />
+                  )}
+                  {t('players.takeScreenshot')}
+                </button>
+                <button
+                  className="fm-btn-accent fm-btn-sm"
+                  onClick={() => handlePlaybackControl('next')}
+                  disabled={!player.is_online}
+                  title={t('assets.next')}
+                >
+                  <FaForward className="me-1" />
+                  {t('assets.next')}
+                </button>
+              </div>
             </div>
 
             {/* Info column */}
@@ -951,6 +1256,9 @@ const PlayerDetail: React.FC = () => {
         </div>
       )}
 
+      {/* Schedule Slots */}
+      <PlayerSchedule playerId={id!} isOnline={player.is_online} onScheduleChange={handleScheduleChange} />
+
       {/* Assets */}
       {assetsLoading ? (
         <div className="fm-card fm-card-accent-purple">
@@ -963,6 +1271,8 @@ const PlayerDetail: React.FC = () => {
             </div>
           </div>
         </div>
+      ) : scheduleEnabled ? (
+        renderSimpleAssetsTable(assets)
       ) : (
         <>
           {renderAssetsTable(activeAssets, t('assets.activeAssets'))}
@@ -1185,13 +1495,75 @@ const PlayerDetail: React.FC = () => {
                 />
               </div>
               <div className="modal-body" style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+                {/* Type filters */}
+                <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
+                  {([['all', null, t('content.filterAll')], ['video', <FaVideo key="v" />, t('content.filterVideo')], ['image', <FaImage key="i" />, t('content.filterImage')], ['web', <FaGlobe key="w" />, t('content.filterWeb')]] as [string, React.ReactNode, string][]).map(([key, icon, label]) => (
+                    <button
+                      key={key}
+                      className={`btn btn-sm ${contentFilterType === key ? 'btn-primary' : 'btn-outline-secondary'}`}
+                      style={{ borderRadius: '20px', fontSize: '0.78rem', padding: '3px 12px' }}
+                      onClick={() => setContentFilterType(key as any)}
+                    >
+                      {icon && <span className="me-1">{icon}</span>}
+                      {label}
+                    </button>
+                  ))}
+                  {contentFilterFolder && (
+                    <button
+                      className="btn btn-sm btn-outline-secondary"
+                      style={{ borderRadius: '20px', fontSize: '0.78rem', padding: '3px 12px' }}
+                      onClick={() => setContentFilterFolder(null)}
+                    >
+                      <FaFolder className="me-1" style={{ fontSize: '0.65rem' }} />
+                      {contentFilterFolder === 'none' ? t('content.noFolder') : contentFolders.find(f => f.id === contentFilterFolder)?.name}
+                      <span className="ms-1">&times;</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Folders */}
+                {contentFolders.length > 0 && (
+                  <div className="mb-3">
+                    <div className="d-flex flex-wrap gap-3 align-items-start">
+                      {contentFolders.map((folder) => (
+                        <div
+                          key={folder.id}
+                          className="text-center"
+                          style={{
+                            width: '80px',
+                            cursor: 'pointer',
+                            padding: '6px 4px',
+                            borderRadius: '8px',
+                            border: contentFilterFolder === folder.id ? '2px solid var(--bs-primary)' : '2px solid transparent',
+                            background: contentFilterFolder === folder.id ? 'var(--bs-primary-bg-subtle)' : 'transparent',
+                            transition: 'all 0.15s',
+                          }}
+                          onClick={() => setContentFilterFolder(contentFilterFolder === folder.id ? null : folder.id)}
+                          title={`${folder.name} (${folder.file_count})`}
+                        >
+                          {contentFilterFolder === folder.id ? (
+                            <FaFolderOpen style={{ fontSize: '2rem', color: '#ffc107' }} />
+                          ) : (
+                            <FaFolder style={{ fontSize: '2rem', color: '#ffc107' }} />
+                          )}
+                          <div className="mt-1" style={{ fontSize: '0.7rem', lineHeight: '1.2', wordBreak: 'break-word', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                            {folder.name}
+                          </div>
+                          <small className="text-muted" style={{ fontSize: '0.58rem' }}>{folder.file_count}</small>
+                        </div>
+                      ))}
+                    </div>
+                    <hr className="my-3" />
+                  </div>
+                )}
+
                 {contentLoading ? (
                   <div className="text-center py-4">
                     <div className="spinner-border" />
                   </div>
-                ) : contentFiles.length > 0 ? (
+                ) : filteredContentFiles.length > 0 ? (
                   <div className="row g-3">
-                    {contentFiles.map(file => (
+                    {filteredContentFiles.map(file => (
                       <div key={file.id} className="col-6 col-md-4 col-lg-3">
                         <div
                           className="card h-100"
@@ -1339,6 +1711,174 @@ const PlayerDetail: React.FC = () => {
                   onClick={() => setShowContentModal(false)}
                 >
                   {t('common.close')}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Player Settings Modal */}
+      {showSettingsModal && (
+        <div
+          className="modal d-block"
+          style={{ background: 'rgba(0,0,0,0.5)' }}
+          onClick={() => setShowSettingsModal(false)}
+        >
+          <div className="modal-dialog" style={{ maxWidth: '480px' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-content">
+              <div className="modal-header py-2">
+                <h6 className="modal-title d-flex align-items-center gap-2 mb-0">
+                  <FaCog className="text-muted" />
+                  {t('playerSettings.title')}
+                </h6>
+                <button
+                  type="button"
+                  className="btn-close"
+                  onClick={() => setShowSettingsModal(false)}
+                />
+              </div>
+              <div className="modal-body py-2" style={{ maxHeight: '72vh', overflowY: 'auto', fontSize: '0.9rem' }}>
+                {settingsLoading ? (
+                  <div className="text-center py-4">
+                    <div className="spinner-border" />
+                  </div>
+                ) : (
+                  <>
+                    {/* Player Name */}
+                    <div className="mb-2">
+                      <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>{t('playerSettings.playerName')}</label>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        value={settingsForm.player_name}
+                        onChange={e => setSettingsForm({ ...settingsForm, player_name: e.target.value })}
+                      />
+                    </div>
+
+                    {/* Durations — equal columns with short labels */}
+                    <div className="row g-2 mb-2">
+                      <div className="col-6">
+                        <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>{t('playerSettings.defaultDuration')}</label>
+                        <div className="input-group input-group-sm">
+                          <input
+                            type="number"
+                            className="form-control"
+                            min="0"
+                            value={settingsForm.default_duration}
+                            onChange={e => setSettingsForm({ ...settingsForm, default_duration: e.target.value })}
+                          />
+                          <span className="input-group-text">{t('assets.seconds')}</span>
+                        </div>
+                      </div>
+                      <div className="col-6">
+                        <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>{t('playerSettings.defaultStreamingDuration')}</label>
+                        <div className="input-group input-group-sm">
+                          <input
+                            type="number"
+                            className="form-control"
+                            min="0"
+                            value={settingsForm.default_streaming_duration}
+                            onChange={e => setSettingsForm({ ...settingsForm, default_streaming_duration: e.target.value })}
+                          />
+                          <span className="input-group-text">{t('assets.seconds')}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Audio + Date Format row */}
+                    <div className="row g-2 mb-2">
+                      <div className="col-6">
+                        <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>{t('playerSettings.audioOutput')}</label>
+                        <select
+                          className="form-select form-select-sm"
+                          value={settingsForm.audio_output}
+                          onChange={e => setSettingsForm({ ...settingsForm, audio_output: e.target.value })}
+                        >
+                          <option value="hdmi">{t('playerSettings.hdmi')}</option>
+                          <option value="local">{t('playerSettings.jack35mm')}</option>
+                        </select>
+                      </div>
+                      <div className="col-6">
+                        <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>{t('playerSettings.dateFormat')}</label>
+                        <select
+                          className="form-select form-select-sm"
+                          value={settingsForm.date_format}
+                          onChange={e => setSettingsForm({ ...settingsForm, date_format: e.target.value })}
+                        >
+                          <option value="mm/dd/yyyy">mm/dd/yyyy</option>
+                          <option value="dd/mm/yyyy">dd/mm/yyyy</option>
+                          <option value="yyyy-mm-dd">yyyy-mm-dd</option>
+                          <option value="mm/dd/yyyy hh:mm:ss a">mm/dd/yyyy hh:mm:ss a</option>
+                          <option value="dd/mm/yyyy hh:mm:ss a">dd/mm/yyyy hh:mm:ss a</option>
+                          <option value="yyyy-mm-dd HH:mm:ss">yyyy-mm-dd HH:mm:ss</option>
+                          <option value="dd.mm.yyyy">dd.mm.yyyy</option>
+                          <option value="dd.mm.yyyy HH:mm:ss">dd.mm.yyyy HH:mm:ss</option>
+                          <option value="dd MMM yyyy">dd MMM yyyy</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Resolution */}
+                    <div className="mb-2">
+                      <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>{t('playerSettings.resolution')}</label>
+                      <select
+                        className="form-select form-select-sm"
+                        value={settingsForm.resolution}
+                        onChange={e => setSettingsForm({ ...settingsForm, resolution: e.target.value })}
+                      >
+                        <option value="">Auto</option>
+                        <option value="1920x1080">1920x1080 (Full HD)</option>
+                        <option value="1280x720">1280x720 (HD)</option>
+                        <option value="1024x768">1024x768 (XGA)</option>
+                        <option value="800x480">800x480 (WVGA)</option>
+                        <option value="720x480">720x480 (NTSC)</option>
+                        <option value="3840x2160">3840x2160 (4K)</option>
+                      </select>
+                    </div>
+
+                    {/* Toggle switches */}
+                    <div className="border rounded px-3 py-2">
+                      {([
+                        ['show_splash', 'showSplash'],
+                        ['default_assets', 'defaultAssets'],
+                        ['shuffle_playlist', 'shufflePlaylist'],
+                        ['use_24_hour_clock', 'use24HourClock'],
+                        ['debug_logging', 'debugLogging'],
+                      ] as const).map(([key, labelKey]) => (
+                        <div key={key} className="form-check form-switch mb-1">
+                          <input
+                            className="form-check-input"
+                            type="checkbox"
+                            id={`settings-${key}`}
+                            checked={(settingsForm as any)[key]}
+                            onChange={e => setSettingsForm({ ...settingsForm, [key]: e.target.checked })}
+                          />
+                          <label className="form-check-label" htmlFor={`settings-${key}`} style={{ fontSize: '0.85rem' }}>
+                            {t(`playerSettings.${labelKey}`)}
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="modal-footer py-2">
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setShowSettingsModal(false)}
+                >
+                  {t('playerSettings.cancel')}
+                </button>
+                <button
+                  className="btn btn-primary btn-sm"
+                  onClick={handleSaveSettings}
+                  disabled={settingsSaving || settingsLoading}
+                >
+                  {settingsSaving ? (
+                    <span className="spinner-border spinner-border-sm me-1" />
+                  ) : null}
+                  {t('playerSettings.save')}
                 </button>
               </div>
             </div>

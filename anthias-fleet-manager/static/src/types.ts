@@ -33,6 +33,13 @@ export interface PlayerInfo {
   mac_address?: string
 }
 
+export interface MediaFolder {
+  id: string
+  name: string
+  file_count: number
+  created_at: string
+}
+
 export interface MediaFile {
   id: string
   name: string
@@ -44,6 +51,8 @@ export interface MediaFile {
   file_size: number
   processing_status: 'ready' | 'processing' | 'failed'
   url: string
+  folder: string | null
+  folder_name: string | null
   created_at: string
 }
 
@@ -80,6 +89,39 @@ export interface PlaybackLogResponse {
   page: number
   page_size: number
   tracking_info: Record<string, { name: string; tracking_since: string | null }>
+}
+
+export interface ScheduleSlot {
+  slot_id: string
+  name: string
+  time_from: string
+  time_to: string
+  days_of_week: number[]
+  is_default: boolean
+  sort_order: number
+  items: ScheduleSlotItem[]
+  is_currently_active: boolean
+}
+
+export interface ScheduleSlotItem {
+  item_id: string
+  slot_id: string
+  asset_id: string
+  sort_order: number
+  duration_override: number | null
+  asset_name: string
+  asset_uri: string
+  asset_mimetype: string
+  asset_duration: number
+  effective_duration: number
+}
+
+export interface ScheduleStatus {
+  schedule_enabled: boolean
+  current_slot: ScheduleSlot | null
+  next_change_at: string | null
+  total_slots: number
+  using_default: boolean
 }
 
 export interface DeployTask {

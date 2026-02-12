@@ -127,13 +127,16 @@ class PlayerViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_502_BAD_GATEWAY,
             )
 
-    @action(detail=True, methods=['get'], url_path='device-settings')
+    @action(detail=True, methods=['get', 'patch'], url_path='device-settings')
     def device_settings(self, request, pk=None):
         """Proxy to the player's /v2/device_settings endpoint."""
         player = self.get_object()
         client = self._get_client(player)
         try:
-            data = client.get_device_settings()
+            if request.method == 'PATCH':
+                data = client.update_device_settings(request.data)
+            else:
+                data = client.get_device_settings()
             return Response(data)
         except PlayerConnectionError as exc:
             return Response(
@@ -390,7 +393,7 @@ class PlayerViewSet(viewsets.ModelViewSet):
                     'uri': upload_result.get('uri', ''),
                     'ext': upload_result.get('ext', ''),
                     'mimetype': mimetype,
-                    'is_enabled': False,
+                    'is_enabled': True,
                     'nocache': False,
                     'start_date': start_date,
                     'end_date': end_date,
@@ -404,7 +407,7 @@ class PlayerViewSet(viewsets.ModelViewSet):
                     'name': name,
                     'uri': media_file.source_url,
                     'mimetype': 'webpage',
-                    'is_enabled': False,
+                    'is_enabled': True,
                     'nocache': False,
                     'start_date': start_date,
                     'end_date': end_date,
@@ -425,6 +428,165 @@ class PlayerViewSet(viewsets.ModelViewSet):
                 {'error': f'Upload failed: {exc}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+    # ── Schedule Slot proxy actions ──
+
+    @action(detail=True, methods=['get'], url_path='schedule-slots')
+    def schedule_slots(self, request, pk=None):
+        """Proxy to the player's schedule slots list."""
+        player = self.get_object()
+        client = self._get_client(player)
+        try:
+            data = client.get_schedule_slots()
+            return Response(data)
+        except PlayerConnectionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+    @action(detail=True, methods=['get'], url_path='schedule-status')
+    def schedule_status(self, request, pk=None):
+        """Proxy to the player's schedule status."""
+        player = self.get_object()
+        client = self._get_client(player)
+        try:
+            data = client.get_schedule_status()
+            return Response(data)
+        except PlayerConnectionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+    @action(detail=True, methods=['post'], url_path='schedule-slot-create')
+    def schedule_slot_create(self, request, pk=None):
+        """Create a schedule slot on the player."""
+        player = self.get_object()
+        client = self._get_client(player)
+        try:
+            data = client.create_schedule_slot(request.data)
+            return Response({'success': True, 'slot': data}, status=status.HTTP_201_CREATED)
+        except PlayerConnectionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+    @action(detail=True, methods=['put', 'patch'], url_path='schedule-slot-update')
+    def schedule_slot_update(self, request, pk=None):
+        """Update a schedule slot on the player."""
+        player = self.get_object()
+        client = self._get_client(player)
+        slot_id = request.data.get('slot_id')
+        if not slot_id:
+            return Response(
+                {'error': 'slot_id is required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        update_data = {k: v for k, v in request.data.items() if k != 'slot_id'}
+        try:
+            data = client.update_schedule_slot(slot_id, update_data)
+            return Response({'success': True, 'slot': data})
+        except PlayerConnectionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+    @action(detail=True, methods=['post'], url_path='schedule-slot-delete')
+    def schedule_slot_delete(self, request, pk=None):
+        """Delete a schedule slot on the player."""
+        player = self.get_object()
+        client = self._get_client(player)
+        slot_id = request.data.get('slot_id')
+        if not slot_id:
+            return Response(
+                {'error': 'slot_id is required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            client.delete_schedule_slot(slot_id)
+            return Response({'success': True})
+        except PlayerConnectionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+    @action(detail=True, methods=['post'], url_path='schedule-slot-item-add')
+    def schedule_slot_item_add(self, request, pk=None):
+        """Add an asset to a schedule slot on the player.
+
+        Automatically enables the asset (is_enabled=True) so it can be
+        played by the scheduler.  Anthias requires assets to be enabled
+        even when they are part of a schedule slot.
+        """
+        player = self.get_object()
+        client = self._get_client(player)
+        slot_id = request.data.get('slot_id')
+        if not slot_id:
+            return Response(
+                {'error': 'slot_id is required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        item_data = {k: v for k, v in request.data.items() if k != 'slot_id'}
+        try:
+            # Ensure the asset is enabled so the scheduler can play it
+            asset_id = item_data.get('asset_id')
+            if asset_id:
+                try:
+                    client.update_asset(asset_id, {'is_enabled': True})
+                except PlayerConnectionError:
+                    pass  # non-fatal: slot item will still be added
+
+            data = client.add_slot_item(slot_id, item_data)
+            return Response({'success': True, 'item': data}, status=status.HTTP_201_CREATED)
+        except PlayerConnectionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+    @action(detail=True, methods=['post'], url_path='schedule-slot-item-remove')
+    def schedule_slot_item_remove(self, request, pk=None):
+        """Remove an asset from a schedule slot on the player."""
+        player = self.get_object()
+        client = self._get_client(player)
+        slot_id = request.data.get('slot_id')
+        item_id = request.data.get('item_id')
+        if not slot_id or not item_id:
+            return Response(
+                {'error': 'slot_id and item_id are required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            client.delete_slot_item(slot_id, item_id)
+            return Response({'success': True})
+        except PlayerConnectionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+    @action(detail=True, methods=['put', 'patch'], url_path='schedule-slot-item-update')
+    def schedule_slot_item_update(self, request, pk=None):
+        """Update a slot item on the player (e.g. duration_override)."""
+        player = self.get_object()
+        client = self._get_client(player)
+        slot_id = request.data.get('slot_id')
+        item_id = request.data.get('item_id')
+        if not slot_id or not item_id:
+            return Response(
+                {'error': 'slot_id and item_id are required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        update_data = {
+            k: v for k, v in request.data.items()
+            if k not in ('slot_id', 'item_id')
+        }
+        try:
+            data = client.update_slot_item(slot_id, item_id, update_data)
+            return Response({'success': True, 'item': data})
+        except PlayerConnectionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+    @action(detail=True, methods=['post'], url_path='schedule-slot-items-reorder')
+    def schedule_slot_items_reorder(self, request, pk=None):
+        """Reorder items in a schedule slot."""
+        player = self.get_object()
+        client = self._get_client(player)
+        slot_id = request.data.get('slot_id')
+        ids = request.data.get('ids', [])
+        if not slot_id:
+            return Response(
+                {'error': 'slot_id is required'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            data = client.reorder_slot_items(slot_id, ids)
+            return Response(data)
+        except PlayerConnectionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
     @action(detail=True, methods=['get'], url_path=r'asset-content/(?P<asset_id>[^/.]+)')
     def asset_content(self, request, pk=None, asset_id=None):

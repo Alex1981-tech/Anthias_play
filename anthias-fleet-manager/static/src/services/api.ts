@@ -1,4 +1,4 @@
-import type { Player, Group, PlayerInfo, PlayerAsset, DeployTask, MediaFile, PlaybackLogResponse } from '@/types'
+import type { Player, Group, PlayerInfo, PlayerAsset, DeployTask, MediaFile, MediaFolder, PlaybackLogResponse, ScheduleSlot, ScheduleSlotItem, ScheduleStatus } from '@/types'
 
 const BASE_URL = '/api'
 
@@ -72,6 +72,10 @@ export const players = {
     return apiRequest<Player>('PUT', `/players/${id}/`, data)
   },
 
+  partialUpdate(id: string, data: Partial<Player>): Promise<Player> {
+    return apiRequest<Player>('PATCH', `/players/${id}/`, data)
+  },
+
   delete(id: string): Promise<void> {
     return apiRequest<void>('DELETE', `/players/${id}/`)
   },
@@ -108,6 +112,10 @@ export const players = {
     return apiRequest('GET', `/players/${id}/device-settings/`)
   },
 
+  saveSettings(id: string, data: Record<string, any>): Promise<any> {
+    return apiRequest('PATCH', `/players/${id}/device-settings/`, data)
+  },
+
   playbackControl(id: string, command: 'next' | 'previous'): Promise<{ success: boolean }> {
     return apiRequest('POST', `/players/${id}/playback-control/`, { command })
   },
@@ -138,6 +146,44 @@ export const players = {
       if (!res.ok) throw new Error('Screenshot failed')
       return res.blob()
     }).then((blob) => URL.createObjectURL(blob))
+  },
+}
+
+export const schedule = {
+  getSlots(playerId: string): Promise<ScheduleSlot[]> {
+    return apiRequest<ScheduleSlot[]>('GET', `/players/${playerId}/schedule-slots/`)
+  },
+
+  getStatus(playerId: string): Promise<ScheduleStatus> {
+    return apiRequest<ScheduleStatus>('GET', `/players/${playerId}/schedule-status/`)
+  },
+
+  createSlot(playerId: string, data: Partial<ScheduleSlot>): Promise<{ success: boolean; slot: ScheduleSlot }> {
+    return apiRequest('POST', `/players/${playerId}/schedule-slot-create/`, data)
+  },
+
+  updateSlot(playerId: string, slotId: string, data: Partial<ScheduleSlot>): Promise<{ success: boolean; slot: ScheduleSlot }> {
+    return apiRequest('PUT', `/players/${playerId}/schedule-slot-update/`, { slot_id: slotId, ...data })
+  },
+
+  deleteSlot(playerId: string, slotId: string): Promise<{ success: boolean }> {
+    return apiRequest('POST', `/players/${playerId}/schedule-slot-delete/`, { slot_id: slotId })
+  },
+
+  addItem(playerId: string, slotId: string, data: { asset_id: string; duration_override?: number | null }): Promise<{ success: boolean; item: ScheduleSlotItem }> {
+    return apiRequest('POST', `/players/${playerId}/schedule-slot-item-add/`, { slot_id: slotId, ...data })
+  },
+
+  removeItem(playerId: string, slotId: string, itemId: string): Promise<{ success: boolean }> {
+    return apiRequest('POST', `/players/${playerId}/schedule-slot-item-remove/`, { slot_id: slotId, item_id: itemId })
+  },
+
+  updateItem(playerId: string, slotId: string, itemId: string, data: { duration_override?: number | null }): Promise<{ success: boolean; item: ScheduleSlotItem }> {
+    return apiRequest('PUT', `/players/${playerId}/schedule-slot-item-update/`, { slot_id: slotId, item_id: itemId, ...data })
+  },
+
+  reorderItems(playerId: string, slotId: string, ids: string[]): Promise<ScheduleSlotItem[]> {
+    return apiRequest('POST', `/players/${playerId}/schedule-slot-items-reorder/`, { slot_id: slotId, ids })
   },
 }
 
@@ -220,6 +266,29 @@ export const media = {
 
   delete(id: string): Promise<void> {
     return apiRequest<void>('DELETE', `/media/${id}/`)
+  },
+
+  moveToFolder(id: string, folderId: string | null): Promise<MediaFile> {
+    return apiRequest<MediaFile>('PATCH', `/media/${id}/`, { folder: folderId })
+  },
+}
+
+export const folders = {
+  async list(): Promise<MediaFolder[]> {
+    const data = await apiRequest<{ results: MediaFolder[] } | MediaFolder[]>('GET', '/folders/')
+    return Array.isArray(data) ? data : data.results
+  },
+
+  create(name: string): Promise<MediaFolder> {
+    return apiRequest<MediaFolder>('POST', '/folders/', { name })
+  },
+
+  update(id: string, name: string): Promise<MediaFolder> {
+    return apiRequest<MediaFolder>('PATCH', `/folders/${id}/`, { name })
+  },
+
+  delete(id: string): Promise<void> {
+    return apiRequest<void>('DELETE', `/folders/${id}/`)
   },
 }
 
