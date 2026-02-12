@@ -34,6 +34,10 @@ async function apiRequest<T = any>(
   const response = await fetch(`${BASE_URL}${url}`, config)
 
   if (!response.ok) {
+    if (response.status === 403 && !url.startsWith('/auth/')) {
+      window.location.href = '/login'
+      throw new Error('Authentication required')
+    }
     let errorMessage = `HTTP ${response.status}`
     try {
       const errorData = await response.json()
@@ -102,6 +106,10 @@ export const players = {
 
   getSettings(id: string): Promise<Record<string, any>> {
     return apiRequest('GET', `/players/${id}/device-settings/`)
+  },
+
+  playbackControl(id: string, command: 'next' | 'previous'): Promise<{ success: boolean }> {
+    return apiRequest('POST', `/players/${id}/playback-control/`, { command })
   },
 
   reboot(id: string): Promise<{ success: boolean }> {

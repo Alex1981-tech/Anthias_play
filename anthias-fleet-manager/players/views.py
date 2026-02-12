@@ -1,6 +1,7 @@
 import logging
 from datetime import timedelta
 
+from django.db import IntegrityError
 from django.http import HttpResponse, StreamingHttpResponse
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -15,6 +16,17 @@ from .serializers import GroupSerializer, PlaybackLogSerializer, PlayerListSeria
 from .services import AnthiasAPIClient, PlayerConnectionError
 
 logger = logging.getLogger(__name__)
+
+
+def _safe_int(value, default, field_name='value'):
+    """Parse an int from request data, returning default on None or raising 400 on bad input."""
+    if value is None:
+        return default
+    try:
+        return int(value)
+    except (ValueError, TypeError):
+        from rest_framework.exceptions import ValidationError
+        raise ValidationError({field_name: f'Must be an integer, got: {value!r}'})
 
 
 def _update_player_status(player, online, info=None):
@@ -167,7 +179,7 @@ class PlayerViewSet(viewsets.ModelViewSet):
     def history(self, request, pk=None):
         """Get historical snapshots for a player."""
         player = self.get_object()
-        limit = int(request.query_params.get('limit', 100))
+        limit = _safe_int(request.query_params.get('limit'), 100, 'limit')
         snapshots = player.snapshots.all()[:limit]
         serializer = PlayerSnapshotSerializer(snapshots, many=True)
         return Response(serializer.data)
@@ -193,6 +205,27 @@ class PlayerViewSet(viewsets.ModelViewSet):
             return Response(
                 {'error': f'Screenshot failed: {exc}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+
+    @action(detail=True, methods=['post'], url_path='playback-control')
+    def playback_control(self, request, pk=None):
+        """Control playback on the player (next/previous)."""
+        player = self.get_object()
+        client = self._get_client(player)
+        command = request.data.get('command')
+        if command not in ('next', 'previous'):
+            return Response(
+                {'error': 'command must be "next" or "previous"'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            client.control_asset(command)
+            return Response({'success': True, 'command': command})
+        except PlayerConnectionError as exc:
+            return Response(
+                {'error': str(exc)},
+                status=status.HTTP_502_BAD_GATEWAY,
             )
 
     @action(detail=True, methods=['post'])
@@ -229,13 +262,13 @@ class PlayerViewSet(viewsets.ModelViewSet):
             if field in request.data:
                 update_fields[field] = request.data[field]
         if 'duration' in request.data:
-            update_fields['duration'] = int(request.data['duration'])
+            update_fields['duration'] = _safe_int(request.data['duration'], 0, 'duration')
         if 'is_enabled' in request.data:
             val = request.data['is_enabled']
-            update_fields['is_enabled'] = bool(int(val)) if not isinstance(val, bool) else val
+            update_fields['is_enabled'] = bool(_safe_int(val, 0, 'is_enabled')) if not isinstance(val, bool) else val
         if 'nocache' in request.data:
             val = request.data['nocache']
-            update_fields['nocache'] = bool(int(val)) if not isinstance(val, bool) else val
+            update_fields['nocache'] = bool(_safe_int(val, 0, 'nocache')) if not isinstance(val, bool) else val
         try:
             data = client.update_asset(asset_id, update_fields)
             return Response({'success': True, 'asset': data})
@@ -321,7 +354,7 @@ class PlayerViewSet(viewsets.ModelViewSet):
             )
 
         name = request.data.get('name', media_file.name)
-        duration = int(request.data.get('duration', 10))
+        duration = _safe_int(request.data.get('duration'), 10, 'duration')
 
         now = timezone.now()
         default_start = now.strftime('%Y-%m-%dT%H:%M:%S.000Z')
@@ -532,8 +565,8 @@ def playback_log(request):
         qs = qs.filter(timestamp__lte=date_to)
 
     # Pagination
-    page = int(request.query_params.get('page', 1))
-    page_size = int(request.query_params.get('page_size', 50))
+    page = _safe_int(request.query_params.get('page'), 1, 'page')
+    page_size = _safe_int(request.query_params.get('page_size'), 50, 'page_size')
     total = qs.count()
     offset = (page - 1) * page_size
     entries = qs[offset:offset + page_size]
@@ -583,32 +616,69 @@ def register_player(request):
 
     now = timezone.now()
     try:
-        player = Player.objects.get(url=url)
-        player.is_online = True
-        player.last_seen = now
-        player.last_status = info
-        player.save(update_fields=['is_online', 'last_seen', 'last_status'])
-        return Response({'status': 'updated', 'id': str(player.id)}, status=status.HTTP_200_OK)
-    except Player.DoesNotExist:
-        player = Player.objects.create(
-            name=name,
+        player, created = Player.objects.get_or_create(
             url=url,
-            is_online=True,
-            last_seen=now,
-            last_status=info,
-            auto_registered=True,
+            defaults={
+                'name': name,
+                'is_online': True,
+                'last_seen': now,
+                'last_status': info,
+                'auto_registered': True,
+            },
         )
+        if not created:
+            player.is_online = True
+            player.last_seen = now
+            player.last_status = info
+            player.save(update_fields=['is_online', 'last_seen', 'last_status'])
+    except IntegrityError:
+        # Concurrent create hit unique(url) — retry as update
+        player = Player.objects.filter(url=url).first()
+        if player:
+            player.is_online = True
+            player.last_seen = now
+            player.last_status = info
+            player.save(update_fields=['is_online', 'last_seen', 'last_status'])
+            created = False
+        else:
+            return Response(
+                {'error': 'Registration conflict, please retry'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+    if created:
         return Response({'status': 'created', 'id': str(player.id)}, status=status.HTTP_201_CREATED)
+    return Response({'status': 'updated', 'id': str(player.id)}, status=status.HTTP_200_OK)
 
 
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def install_phonehome(request):
     """Return a bash script that installs the phone-home systemd timer on a player."""
+    import re as _re
+    from urllib.parse import urlparse as _urlparse
+
     server = request.query_params.get('server', '').rstrip('/')
     if not server:
         return Response(
             {'error': 'server query parameter is required'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Validate: must be a proper HTTP(S) URL with no shell metacharacters
+    try:
+        parsed = _urlparse(server)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+            raise ValueError('bad scheme or host')
+    except Exception:
+        return Response(
+            {'error': 'server must be a valid http(s) URL'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    # Reject any characters that could break out of a shell double-quoted string
+    if not _re.match(r'^https?://[A-Za-z0-9._:/@\[\]\-]+$', server):
+        return Response(
+            {'error': 'server URL contains disallowed characters'},
             status=status.HTTP_400_BAD_REQUEST,
         )
 

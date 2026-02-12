@@ -27,6 +27,8 @@ import {
   FaExternalLinkAlt,
   FaChevronDown,
   FaChevronRight,
+  FaBackward,
+  FaForward,
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
 import { players as playersApi, media as mediaApi } from '@/services/api'
@@ -447,6 +449,20 @@ const PlayerDetail: React.FC = () => {
     }
   }
 
+  // Playback control (next/previous) — refresh screenshot after delay
+  const handlePlaybackControl = async (command: 'next' | 'previous') => {
+    if (!id) return
+    try {
+      await playersApi.playbackControl(id, command)
+      // Give the player a few seconds to switch, then refresh screenshot
+      setTimeout(() => {
+        handleScreenshot()
+      }, 3000)
+    } catch (err: any) {
+      Swal.fire({ icon: 'error', title: t('common.error'), text: err.message })
+    }
+  }
+
   // Open content picker
   const handleOpenContentPicker = async () => {
     setShowContentModal(true)
@@ -537,14 +553,34 @@ const PlayerDetail: React.FC = () => {
           <span className="badge bg-secondary ms-2">{assetList.length}</span>
         </h5>
         {title === t('assets.activeAssets') && (
-          <button
-            className="fm-btn-primary fm-btn-sm"
-            onClick={handleOpenContentPicker}
-            disabled={!player.is_online}
-          >
-            <FaPlus className="me-1" />
-            {t('assets.addFromContent')}
-          </button>
+          <div className="d-flex gap-2 align-items-center">
+            <button
+              className="fm-btn-accent fm-btn-sm"
+              onClick={() => handlePlaybackControl('previous')}
+              disabled={!player.is_online}
+              title={t('assets.previous')}
+            >
+              <FaBackward className="me-1" />
+              {t('assets.previous')}
+            </button>
+            <button
+              className="fm-btn-accent fm-btn-sm"
+              onClick={() => handlePlaybackControl('next')}
+              disabled={!player.is_online}
+              title={t('assets.next')}
+            >
+              <FaForward className="me-1" />
+              {t('assets.next')}
+            </button>
+            <button
+              className="fm-btn-primary fm-btn-sm"
+              onClick={handleOpenContentPicker}
+              disabled={!player.is_online}
+            >
+              <FaPlus className="me-1" />
+              {t('assets.addFromContent')}
+            </button>
+          </div>
         )}
       </div>
       <div className="fm-card-body p-0">

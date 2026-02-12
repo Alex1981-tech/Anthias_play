@@ -1,15 +1,49 @@
+import ipaddress
 import json
 import logging
 import os
 import re
+import socket
 import subprocess
 import tempfile
 import urllib.request
+from urllib.parse import urlparse
 
 from celery import shared_task
 from django.core.files import File
 
 logger = logging.getLogger(__name__)
+
+
+def _is_safe_url(url):
+    """Check that a URL is safe to fetch (no SSRF into private networks)."""
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+
+    if parsed.scheme not in ('http', 'https'):
+        return False
+
+    hostname = parsed.hostname
+    if not hostname:
+        return False
+
+    # Block obvious localhost variants
+    if hostname in ('localhost', '127.0.0.1', '::1', '0.0.0.0'):
+        return False
+
+    # Resolve DNS and check all addresses
+    try:
+        for info in socket.getaddrinfo(hostname, parsed.port or 80, proto=socket.IPPROTO_TCP):
+            addr = info[4][0]
+            ip = ipaddress.ip_address(addr)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+                return False
+    except socket.gaierror:
+        return False
+
+    return True
 
 
 @shared_task(bind=True, max_retries=0)
@@ -31,6 +65,9 @@ def fetch_og_image_task(self, media_file_id, url):
 
 def _fetch_og_image(url):
     """Try to extract og:image or twitter:image from a URL."""
+    if not _is_safe_url(url):
+        logger.warning('Blocked SSRF attempt for og:image fetch: %s', url)
+        return None
     try:
         req = urllib.request.Request(url, headers={
             'User-Agent': 'Mozilla/5.0 (compatible; AnthiasBot/1.0)',
@@ -238,16 +275,14 @@ def transcode_video(self, media_file_id):
             os.remove(tmp_output)
         return
 
-    # Replace original with transcoded file
+    # Replace original with transcoded file (safe: save new before deleting old)
     try:
         new_size = os.path.getsize(tmp_output)
         old_name = os.path.basename(media_file.file.name)
+        old_file_path = media_file.file.path
         new_name = os.path.splitext(old_name)[0] + '.mp4'
 
-        # Delete original file
-        media_file.file.delete(save=False)
-
-        # Save transcoded file
+        # Save transcoded file first (keeps original intact on failure)
         with open(tmp_output, 'rb') as f:
             media_file.file.save(new_name, File(f), save=False)
 
@@ -258,6 +293,10 @@ def transcode_video(self, media_file_id):
         if name_ext.lower() != '.mp4':
             media_file.name = name_base + '.mp4'
         media_file.save(update_fields=['file', 'file_size', 'processing_status', 'name'])
+
+        # Delete original only after successful save
+        if os.path.exists(old_file_path) and old_file_path != media_file.file.path:
+            os.remove(old_file_path)
 
         logger.info(
             'Transcode complete for %s: %s (%d bytes)',

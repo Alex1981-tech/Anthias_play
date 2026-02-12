@@ -84,7 +84,12 @@ def _track_playback(player, client):
     latest_ts = None
     logs_to_create = []
     for entry in entries:
+        if not isinstance(entry, dict):
+            logger.warning('Skipping malformed viewlog entry for %s: %r', player.name, entry)
+            continue
         started_at = entry.get('started_at', '')
+        if not started_at:
+            continue
         logs_to_create.append(PlaybackLog(
             player=player,
             asset_id=entry.get('asset_id', ''),
@@ -122,7 +127,8 @@ def poll_all_players():
     from .models import Player
 
     lock_id = 'poll_all_players_lock'
-    if not cache.add(lock_id, 'locked', timeout=120):
+    # TTL as safety net; lock is released explicitly after dispatch
+    if not cache.add(lock_id, 'locked', timeout=300):
         logger.info('poll_all_players skipped — previous cycle still running.')
         return
 
@@ -133,4 +139,4 @@ def poll_all_players():
         for player_id in player_ids:
             poll_player.delay(str(player_id))
     finally:
-        pass  # Lock auto-expires after 120s
+        cache.delete(lock_id)

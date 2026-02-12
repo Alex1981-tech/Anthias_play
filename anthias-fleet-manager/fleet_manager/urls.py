@@ -38,6 +38,7 @@ def auth_logout(request):
 
 
 @api_view(['GET'])
+@permission_classes([AllowAny])
 def auth_status(request):
     if request.user.is_authenticated:
         return Response({

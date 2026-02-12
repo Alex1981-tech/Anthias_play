@@ -158,3 +158,9 @@ class AnthiasAPIClient:
         """GET /api/v2/screenshot - Capture and retrieve a screenshot."""
         response = self._request('GET', '/api/v2/screenshot', timeout=15)
         return response.content
+
+    def control_asset(self, command):
+        """GET /api/v2/assets/control/<command> - Control playback (next/previous)."""
+        response = self._request('GET', f'/api/v2/assets/control/{command}')
+        return response.text
+

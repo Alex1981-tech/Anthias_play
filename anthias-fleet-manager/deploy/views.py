@@ -1,10 +1,11 @@
 import logging
 
-from rest_framework import parsers, viewsets
+from rest_framework import parsers, serializers, status, viewsets
+from rest_framework.response import Response
 
 from .models import DeployTask, MediaFile, detect_file_type
 from .serializers import DeployTaskSerializer, MediaFileSerializer
-from .tasks import execute_deploy, fetch_og_image_task, generate_image_thumbnail, transcode_video
+from .tasks import _is_safe_url, execute_deploy, fetch_og_image_task, generate_image_thumbnail, transcode_video
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,8 @@ class MediaFileViewSet(viewsets.ModelViewSet):
             elif file_type == 'image':
                 generate_image_thumbnail.delay(str(instance.id))
         elif source_url:
+            if not _is_safe_url(source_url):
+                raise serializers.ValidationError({'source_url': 'URL points to a private or disallowed network.'})
             name = self.request.data.get('name') or source_url
             instance = serializer.save(
                 name=name,

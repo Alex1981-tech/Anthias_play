@@ -164,6 +164,8 @@
     "editAsset": "Edit Asset",
     "deleteAsset": "Delete Asset",
     "addFromContent": "Add from Content",
+    "previous": "Previous",
+    "next": "Next",
     "name": "Name",
     "startDate": "Start Date",
     "endDate": "End Date",

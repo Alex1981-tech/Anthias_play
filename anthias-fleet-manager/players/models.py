@@ -1,8 +1,11 @@
+import logging
 import uuid
 
 from cryptography.fernet import Fernet
 from django.conf import settings
 from django.db import models
+
+logger = logging.getLogger(__name__)
 
 
 def _get_fernet():
@@ -92,6 +95,11 @@ class Player(models.Model):
             f = _get_fernet()
             return f.decrypt(self.password.encode()).decode()
         except Exception:
+            logger.warning(
+                'Failed to decrypt password for player %s (%s). '
+                'This may indicate a SECRET_KEY rotation.',
+                self.name, self.pk,
+            )
             return ''
 
 
