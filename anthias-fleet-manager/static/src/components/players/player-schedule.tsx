@@ -8,6 +8,7 @@ import {
   FaTimes,
   FaStar,
   FaClock,
+  FaBolt,
   FaGlobe,
   FaVideo,
   FaImage,
@@ -18,7 +19,8 @@ import {
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
 import { schedule as scheduleApi, players as playersApi, media as mediaApi } from '@/services/api'
-import type { ScheduleSlot, ScheduleSlotItem, ScheduleStatus, PlayerAsset, MediaFile } from '@/types'
+import { translateApiError } from '@/utils/translateError'
+import type { ScheduleSlot, ScheduleSlotItem, ScheduleStatus, PlayerAsset, MediaFile, SlotType } from '@/types'
 
 const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7]
 
@@ -36,9 +38,10 @@ interface PlayerScheduleProps {
   playerId: string
   isOnline: boolean
   onScheduleChange?: (enabled: boolean) => void
+  onSlotsLoaded?: (slots: ScheduleSlot[]) => void
 }
 
-export const PlayerSchedule = ({ playerId, isOnline, onScheduleChange }: PlayerScheduleProps) => {
+export const PlayerSchedule = ({ playerId, isOnline, onScheduleChange, onSlotsLoaded }: PlayerScheduleProps) => {
   const { t } = useTranslation()
   const [slots, setSlots] = useState<ScheduleSlot[]>([])
   const [status, setStatus] = useState<ScheduleStatus | null>(null)
@@ -91,12 +94,13 @@ export const PlayerSchedule = ({ playerId, isOnline, onScheduleChange }: PlayerS
       setSlots(slotsData)
       setStatus(statusData)
       onScheduleChange?.(statusData.schedule_enabled)
+      onSlotsLoaded?.(slotsData)
     } catch (err: any) {
-      setError(err.message || t('schedule.failed'))
+      setError(translateApiError(err.message, t))
     } finally {
       setLoading(false)
     }
-  }, [playerId, isOnline, t, onScheduleChange])
+  }, [playerId, isOnline, t, onScheduleChange, onSlotsLoaded])
 
   useEffect(() => {
     fetchData()
@@ -239,9 +243,12 @@ export const PlayerSchedule = ({ playerId, isOnline, onScheduleChange }: PlayerS
 
   // ── Rendering ──
 
-  const defaultSlot = slots.find((s) => s.is_default)
+  const defaultSlot = slots.find((s) => s.is_default || s.slot_type === 'default')
+  const eventSlots = slots
+    .filter((s) => s.slot_type === 'event')
+    .sort((a, b) => (a.time_from < b.time_from ? -1 : 1))
   const timeSlots = slots
-    .filter((s) => !s.is_default)
+    .filter((s) => !s.is_default && s.slot_type !== 'default' && s.slot_type !== 'event')
     .sort((a, b) => (a.time_from < b.time_from ? -1 : 1))
 
   const renderSlotCard = (slot: ScheduleSlot) => (
@@ -258,10 +265,14 @@ export const PlayerSchedule = ({ playerId, isOnline, onScheduleChange }: PlayerS
           {slot.is_default && (
             <span className="badge bg-warning text-dark">{t('schedule.defaultSlot')}</span>
           )}
+          {slot.slot_type === 'event' && (
+            <span className="badge bg-danger">{t('schedule.eventSlot')}</span>
+          )}
           {!slot.is_default && (
             <span className="text-muted small">
-              {formatTime(slot.time_from)} – {formatTime(slot.time_to)}
-              {' '}({getDayLabels(slot.days_of_week)})
+              {formatTime(slot.time_from)}{slot.slot_type !== 'event' && <> – {formatTime(slot.time_to)}</>}
+              {slot.days_of_week?.length > 0 && <> ({getDayLabels(slot.days_of_week)})</>}
+              {slot.slot_type === 'event' && slot.start_date && <> — {slot.start_date}</>}
             </span>
           )}
         </div>
@@ -440,6 +451,17 @@ export const PlayerSchedule = ({ playerId, isOnline, onScheduleChange }: PlayerS
               </div>
             )}
 
+            {/* Event slots */}
+            {eventSlots.length > 0 && (
+              <div className="mb-2">
+                <h6 className="d-flex align-items-center gap-1 mb-2">
+                  <FaBolt className="text-danger" />
+                  {t('schedule.eventSlots')}
+                </h6>
+                {eventSlots.map(renderSlotCard)}
+              </div>
+            )}
+
             {/* Time slots */}
             {timeSlots.length > 0 && (
               <div>
@@ -577,7 +599,7 @@ export const PlayerSchedule = ({ playerId, isOnline, onScheduleChange }: PlayerS
 }
 
 // ────────────────────────────────────────────
-// Slot Form Modal (create / edit)
+// Slot Form Modal (create / edit) — with type selection
 // ────────────────────────────────────────────
 
 const SlotFormModal = ({
@@ -594,6 +616,15 @@ const SlotFormModal = ({
   const { t } = useTranslation()
   const isEditing = !!existingSlot
 
+  // Determine initial slot type from existing slot
+  const getInitialType = (): SlotType | null => {
+    if (!existingSlot) return null
+    if (existingSlot.slot_type) return existingSlot.slot_type
+    if (existingSlot.is_default) return 'default'
+    return 'time'
+  }
+
+  const [slotType, setSlotType] = useState<SlotType | null>(getInitialType())
   const [name, setName] = useState(existingSlot?.name || '')
   const [timeFrom, setTimeFrom] = useState(
     existingSlot ? existingSlot.time_from.substring(0, 5) : '09:00',
@@ -604,7 +635,15 @@ const SlotFormModal = ({
   const [daysOfWeek, setDaysOfWeek] = useState<number[]>(
     existingSlot ? [...existingSlot.days_of_week] : [...ALL_DAYS],
   )
-  const [isDefault, setIsDefault] = useState(existingSlot?.is_default || false)
+  const [recurrence, setRecurrence] = useState<'once' | 'daily' | 'weekly'>(
+    existingSlot?.start_date && (!existingSlot?.days_of_week?.length)
+      ? 'once'
+      : existingSlot?.days_of_week?.length === 7
+        ? 'daily'
+        : 'weekly',
+  )
+  const [startDate, setStartDate] = useState(existingSlot?.start_date || '')
+  const [endDate, setEndDate] = useState(existingSlot?.end_date || '')
   const [submitting, setSubmitting] = useState(false)
 
   const toggleDay = (d: number) =>
@@ -614,13 +653,34 @@ const SlotFormModal = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!slotType) return
     setSubmitting(true)
     try {
-      const data: any = { name, is_default: isDefault }
-      if (!isDefault) {
+      const data: any = {
+        name,
+        slot_type: slotType,
+        is_default: slotType === 'default',
+      }
+      if (slotType === 'time') {
         data.time_from = timeFrom
         data.time_to = timeTo
         data.days_of_week = daysOfWeek
+      }
+      if (slotType === 'event') {
+        data.time_from = timeFrom
+        data.no_loop = true
+        if (recurrence === 'once') {
+          data.start_date = startDate || null
+          data.days_of_week = []
+        } else if (recurrence === 'daily') {
+          data.days_of_week = [...ALL_DAYS]
+          data.start_date = startDate || null
+          data.end_date = endDate || null
+        } else {
+          data.days_of_week = daysOfWeek
+          data.start_date = startDate || null
+          data.end_date = endDate || null
+        }
       }
       if (isEditing && existingSlot) {
         await scheduleApi.updateSlot(playerId, existingSlot.slot_id, data)
@@ -630,10 +690,252 @@ const SlotFormModal = ({
       Swal.fire({ title: t('common.success'), icon: 'success', timer: 2000, showConfirmButton: false })
       onSaved()
     } catch (err: any) {
-      Swal.fire(t('common.error'), err.message || t('schedule.failed'), 'error')
+      Swal.fire(t('common.error'), translateApiError(err.message, t), 'error')
     } finally {
       setSubmitting(false)
     }
+  }
+
+  const canSubmit = () => {
+    if (!slotType || !name.trim()) return false
+    if (slotType === 'time' && daysOfWeek.length === 0) return false
+    if (slotType === 'event' && recurrence === 'weekly' && daysOfWeek.length === 0) return false
+    return true
+  }
+
+  // ── Type selection step ──
+  const renderTypeSelection = () => (
+    <div className="d-flex flex-column gap-3">
+      {/* Default */}
+      <button
+        type="button"
+        className="btn btn-outline-secondary text-start p-3 d-flex align-items-start gap-3"
+        onClick={() => setSlotType('default')}
+      >
+        <FaStar className="text-warning mt-1" style={{ fontSize: '1.5rem', flexShrink: 0 }} />
+        <div>
+          <div className="fw-bold">{t('schedule.slotTypeDefault')}</div>
+          <small className="text-muted">{t('schedule.slotTypeDefaultDesc')}</small>
+        </div>
+      </button>
+
+      {/* Time */}
+      <button
+        type="button"
+        className="btn btn-outline-secondary text-start p-3 d-flex align-items-start gap-3"
+        onClick={() => setSlotType('time')}
+      >
+        <FaClock className="text-primary mt-1" style={{ fontSize: '1.5rem', flexShrink: 0 }} />
+        <div>
+          <div className="fw-bold">{t('schedule.slotTypeTime')}</div>
+          <small className="text-muted">{t('schedule.slotTypeTimeDesc')}</small>
+        </div>
+      </button>
+
+      {/* Event */}
+      <button
+        type="button"
+        className="btn btn-outline-secondary text-start p-3 d-flex align-items-start gap-3"
+        onClick={() => { setSlotType('event'); setRecurrence('once') }}
+      >
+        <FaBolt className="text-danger mt-1" style={{ fontSize: '1.5rem', flexShrink: 0 }} />
+        <div>
+          <div className="fw-bold">{t('schedule.slotTypeEvent')}</div>
+          <small className="text-muted">{t('schedule.slotTypeEventDesc')}</small>
+        </div>
+      </button>
+    </div>
+  )
+
+  // ── Default form ──
+  const renderDefaultForm = () => (
+    <div className="mb-3">
+      <label className="form-label fw-semibold">{t('schedule.slotName')}</label>
+      <input
+        type="text"
+        className="form-control"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder={t('schedule.slotNamePlaceholder')}
+        required
+      />
+      <div className="form-text mt-2">{t('schedule.defaultHint')}</div>
+    </div>
+  )
+
+  // ── Time form ──
+  const renderTimeForm = () => (
+    <>
+      <div className="mb-3">
+        <label className="form-label fw-semibold">{t('schedule.slotName')}</label>
+        <input
+          type="text"
+          className="form-control"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t('schedule.slotNamePlaceholder')}
+          required
+        />
+      </div>
+      <div className="row mb-3">
+        <div className="col-6">
+          <label className="form-label fw-semibold">{t('schedule.timeFrom')}</label>
+          <input
+            type="time"
+            className="form-control"
+            value={timeFrom}
+            onChange={(e) => setTimeFrom(e.target.value)}
+            required
+          />
+        </div>
+        <div className="col-6">
+          <label className="form-label fw-semibold">{t('schedule.timeTo')}</label>
+          <input
+            type="time"
+            className="form-control"
+            value={timeTo}
+            onChange={(e) => setTimeTo(e.target.value)}
+            required
+          />
+        </div>
+      </div>
+      <div className="mb-3">
+        <label className="form-label fw-semibold">{t('schedule.daysOfWeek')}</label>
+        <div className="d-flex flex-wrap gap-2">
+          {ALL_DAYS.map((d) => (
+            <button
+              key={d}
+              type="button"
+              className={`btn btn-sm ${daysOfWeek.includes(d) ? 'btn-primary' : 'btn-outline-secondary'}`}
+              onClick={() => toggleDay(d)}
+            >
+              {t(`schedule.days.${d}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+    </>
+  )
+
+  // ── Event form ──
+  const renderEventForm = () => (
+    <>
+      <div className="mb-3">
+        <label className="form-label fw-semibold">{t('schedule.slotName')}</label>
+        <input
+          type="text"
+          className="form-control"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t('schedule.slotNamePlaceholder')}
+          required
+        />
+      </div>
+      <div className="mb-3">
+        <label className="form-label fw-semibold">{t('schedule.timeFrom')}</label>
+        <input
+          type="time"
+          className="form-control"
+          value={timeFrom}
+          onChange={(e) => setTimeFrom(e.target.value)}
+          required
+        />
+        <div className="form-text">{t('schedule.autoEndTime')}</div>
+      </div>
+
+      {/* Recurrence */}
+      <div className="mb-3">
+        <label className="form-label fw-semibold">{t('schedule.recurrence')}</label>
+        <div className="d-flex gap-2">
+          {(['once', 'daily', 'weekly'] as const).map((r) => (
+            <button
+              key={r}
+              type="button"
+              className={`btn btn-sm ${recurrence === r ? 'btn-primary' : 'btn-outline-secondary'}`}
+              onClick={() => {
+                setRecurrence(r)
+                if (r === 'daily') setDaysOfWeek([...ALL_DAYS])
+              }}
+            >
+              {t(`schedule.recurrence${r.charAt(0).toUpperCase() + r.slice(1)}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* One-time: date picker */}
+      {recurrence === 'once' && (
+        <div className="mb-3">
+          <label className="form-label fw-semibold">{t('schedule.startDate')}</label>
+          <input
+            type="date"
+            className="form-control"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            required
+          />
+        </div>
+      )}
+
+      {/* Weekly: days of week */}
+      {recurrence === 'weekly' && (
+        <div className="mb-3">
+          <label className="form-label fw-semibold">{t('schedule.daysOfWeek')}</label>
+          <div className="d-flex flex-wrap gap-2">
+            {ALL_DAYS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={`btn btn-sm ${daysOfWeek.includes(d) ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => toggleDay(d)}
+              >
+                {t(`schedule.days.${d}`)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Date range for daily/weekly */}
+      {recurrence !== 'once' && (
+        <div className="row mb-3">
+          <div className="col-6">
+            <label className="form-label text-muted small">{t('schedule.startDate')}</label>
+            <input
+              type="date"
+              className="form-control form-control-sm"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+            />
+          </div>
+          <div className="col-6">
+            <label className="form-label text-muted small">{t('schedule.endDate')}</label>
+            <input
+              type="date"
+              className="form-control form-control-sm"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+            />
+          </div>
+          <div className="form-text mt-1">{t('schedule.dateRangeHint')}</div>
+        </div>
+      )}
+    </>
+  )
+
+  // ── Header with type badge ──
+  const getTypeIcon = () => {
+    if (slotType === 'default') return <FaStar className="text-warning me-2" />
+    if (slotType === 'time') return <FaClock className="text-primary me-2" />
+    if (slotType === 'event') return <FaBolt className="text-danger me-2" />
+    return null
+  }
+
+  const getTypeLabel = () => {
+    if (slotType === 'default') return t('schedule.slotTypeDefault')
+    if (slotType === 'time') return t('schedule.slotTypeTime')
+    if (slotType === 'event') return t('schedule.slotTypeEvent')
+    return ''
   }
 
   return (
@@ -642,97 +944,56 @@ const SlotFormModal = ({
         <div className="modal-content">
           <form onSubmit={handleSubmit}>
             <div className="modal-header">
-              <h5 className="modal-title">
-                {isEditing ? t('schedule.editSlot') : t('schedule.addSlot')}
+              <h5 className="modal-title d-flex align-items-center">
+                {slotType && !isEditing && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-secondary me-2"
+                    onClick={() => setSlotType(null)}
+                    title={t('common.cancel')}
+                  >
+                    &larr;
+                  </button>
+                )}
+                {isEditing ? (
+                  <>{getTypeIcon()}{t('schedule.editSlot')}</>
+                ) : slotType ? (
+                  <>{getTypeIcon()}{getTypeLabel()}</>
+                ) : (
+                  t('schedule.chooseSlotType')
+                )}
               </h5>
               <button type="button" className="btn-close" onClick={onClose} />
             </div>
             <div className="modal-body">
-              <div className="mb-3">
-                <label className="form-label fw-semibold">{t('schedule.slotName')}</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={t('schedule.slotNamePlaceholder')}
-                  required
-                />
-              </div>
-
-              <div className="mb-3 form-check">
-                <input
-                  type="checkbox"
-                  className="form-check-input"
-                  id="fm-slot-default"
-                  checked={isDefault}
-                  onChange={(e) => setIsDefault(e.target.checked)}
-                />
-                <label className="form-check-label" htmlFor="fm-slot-default">
-                  {t('schedule.markAsDefault')}
-                </label>
-                <div className="form-text">{t('schedule.defaultHint')}</div>
-              </div>
-
-              {!isDefault && (
-                <>
-                  <div className="row mb-3">
-                    <div className="col-6">
-                      <label className="form-label fw-semibold">{t('schedule.timeFrom')}</label>
-                      <input
-                        type="time"
-                        className="form-control"
-                        value={timeFrom}
-                        onChange={(e) => setTimeFrom(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="col-6">
-                      <label className="form-label fw-semibold">{t('schedule.timeTo')}</label>
-                      <input
-                        type="time"
-                        className="form-control"
-                        value={timeTo}
-                        onChange={(e) => setTimeTo(e.target.value)}
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mb-3">
-                    <label className="form-label fw-semibold">{t('schedule.daysOfWeek')}</label>
-                    <div className="d-flex flex-wrap gap-2">
-                      {ALL_DAYS.map((d) => (
-                        <button
-                          key={d}
-                          type="button"
-                          className={`btn btn-sm ${daysOfWeek.includes(d) ? 'btn-primary' : 'btn-outline-secondary'}`}
-                          onClick={() => toggleDay(d)}
-                        >
-                          {t(`schedule.days.${d}`)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
+              {!slotType && !isEditing ? (
+                renderTypeSelection()
+              ) : slotType === 'default' ? (
+                renderDefaultForm()
+              ) : slotType === 'event' ? (
+                renderEventForm()
+              ) : (
+                renderTimeForm()
               )}
             </div>
-            <div className="modal-footer">
-              <button type="button" className="btn btn-secondary" onClick={onClose}>
-                {t('common.cancel')}
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={submitting || (!isDefault && daysOfWeek.length === 0)}
-              >
-                {submitting
-                  ? t('schedule.saving')
-                  : isEditing
-                    ? t('common.save')
-                    : t('schedule.create')}
-              </button>
-            </div>
+            {slotType && (
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={onClose}>
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={submitting || !canSubmit()}
+                >
+                  {submitting
+                    ? t('schedule.saving')
+                    : isEditing
+                      ? t('common.save')
+                      : t('schedule.create')}
+                </button>
+              </div>
+            )}
           </form>
         </div>
       </div>
@@ -875,7 +1136,7 @@ const AddItemModal = ({
       Swal.fire({ title: t('common.success'), icon: 'success', timer: 2000, showConfirmButton: false })
       onAdded()
     } catch (err: any) {
-      Swal.fire(t('common.error'), err.message || t('schedule.failed'), 'error')
+      Swal.fire(t('common.error'), translateApiError(err.message, t), 'error')
     } finally {
       setSubmitting(false)
       setAddProgress({ current: 0, total: 0 })
@@ -910,7 +1171,7 @@ const AddItemModal = ({
       Swal.fire({ title: t('common.success'), icon: 'success', timer: 2000, showConfirmButton: false })
       onAdded()
     } catch (err: any) {
-      Swal.fire(t('common.error'), err.message || t('schedule.failed'), 'error')
+      Swal.fire(t('common.error'), translateApiError(err.message, t), 'error')
     } finally {
       setSubmitting(false)
       setDeployProgress({ current: 0, total: 0 })

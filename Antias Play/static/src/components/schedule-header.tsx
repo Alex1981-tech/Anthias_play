@@ -7,6 +7,7 @@ interface ScheduleHeaderProps {
   onPreviousAsset: (event: React.MouseEvent) => void
   onNextAsset: (event: React.MouseEvent) => void
   onAddAsset: (event: React.MouseEvent) => void
+  onAddSlot?: () => void
 }
 
 export const ScheduleHeader = ({
@@ -14,6 +15,7 @@ export const ScheduleHeader = ({
   onPreviousAsset,
   onNextAsset,
   onAddAsset,
+  onAddSlot,
 }: ScheduleHeaderProps) => {
   const { t } = useTranslation()
 
@@ -31,6 +33,7 @@ export const ScheduleHeader = ({
             onPreviousAsset={onPreviousAsset}
             onNextAsset={onNextAsset}
             onAddAsset={onAddAsset}
+            onAddSlot={onAddSlot}
           />
         </div>
       </div>

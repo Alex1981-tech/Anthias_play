@@ -6,12 +6,14 @@ interface ScheduleActionButtonsProps {
   onPreviousAsset: (event: React.MouseEvent) => void
   onNextAsset: (event: React.MouseEvent) => void
   onAddAsset: (event: React.MouseEvent) => void
+  onAddSlot?: () => void
 }
 
 export const ScheduleActionButtons = ({
   onPreviousAsset,
   onNextAsset,
   onAddAsset,
+  onAddSlot,
 }: ScheduleActionButtonsProps) => {
   const { t } = useTranslation()
 
@@ -64,6 +66,21 @@ export const ScheduleActionButtons = ({
           {t('schedule.addAsset')}
         </span>
       </button>
+      {onAddSlot && (
+        <button
+          className={classNames(
+            'btn',
+            'btn-long',
+            'btn-outline-primary',
+          )}
+          onClick={onAddSlot}
+        >
+          <span className="d-flex align-items-center justify-content-center">
+            <FaPlus className="pe-2 fs-5" />
+            {t('slots.addSlot')}
+          </span>
+        </button>
+      )}
     </div>
   )
 }

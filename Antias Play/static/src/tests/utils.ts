@@ -171,5 +171,11 @@ export function getInitialState(): RootState {
       lastMessage: null,
       reconnectAttempts: 0,
     },
+    schedule: {
+      slots: [],
+      status: null,
+      loading: false,
+      error: null,
+    },
   }
 }

@@ -500,6 +500,104 @@ class ScreenshotViewV2(APIView):
     _cache_time = 0
     CACHE_TTL = 5  # seconds
 
+    @staticmethod
+    def _get_current_video():
+        """Check viewlog.db for a currently-playing video asset.
+
+        Returns (file_path, seconds_elapsed) or (None, None).
+        The viewer writes a row to viewlog on each asset start via _log_playback().
+        """
+        import sqlite3
+        from datetime import datetime, timezone as tz
+
+        db_path = path.join(
+            path.expanduser('~'), '.screenly', 'viewlog.db'
+        )
+        if not path.exists(db_path):
+            return None, None
+
+        try:
+            conn = sqlite3.connect(db_path, timeout=3)
+            row = conn.execute(
+                'SELECT asset_id, mimetype, started_at FROM viewlog '
+                'ORDER BY id DESC LIMIT 1'
+            ).fetchone()
+            conn.close()
+        except Exception:
+            return None, None
+
+        if not row:
+            return None, None
+
+        asset_id, mimetype, started_at = row
+        if mimetype != 'video':
+            return None, None
+
+        # Calculate how far into the video we are
+        try:
+            start_dt = datetime.fromisoformat(started_at)
+            elapsed = (datetime.now(tz.utc) - start_dt).total_seconds()
+        except Exception:
+            elapsed = 0
+
+        if elapsed < 0:
+            elapsed = 0
+
+        # Check the asset still exists and get its duration
+        try:
+            asset = Asset.objects.get(asset_id=asset_id)
+        except Asset.DoesNotExist:
+            return None, None
+
+        # If elapsed time exceeds duration, the video has finished
+        if elapsed > asset.duration + 2:
+            return None, None
+
+        # Resolve file path
+        file_path = asset.uri
+        if not path.isfile(file_path):
+            # Try assets directory
+            from settings import settings as app_settings
+            assets_dir = path.join(
+                path.expanduser('~'), app_settings['assetdir']
+            )
+            candidate = path.join(assets_dir, f'{asset_id}.mp4')
+            if path.isfile(candidate):
+                file_path = candidate
+            else:
+                return None, None
+
+        return file_path, elapsed
+
+    @staticmethod
+    def _ffmpeg_frame(video_path, seek_seconds, quality=70, width=None):
+        """Extract a single frame from a video file using ffmpeg.
+
+        Returns JPEG bytes or None on failure.
+        """
+        import subprocess
+
+        seek = max(0, int(seek_seconds))
+        cmd = [
+            'ffmpeg', '-ss', str(seek),
+            '-i', video_path,
+            '-frames:v', '1',
+            '-q:v', str(max(1, min(31, (100 - quality) * 31 // 100))),
+        ]
+        if width:
+            cmd += ['-vf', f'scale={int(width)}:-1']
+        cmd += ['-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1']
+
+        try:
+            result = subprocess.run(
+                cmd, capture_output=True, timeout=10,
+            )
+            if result.returncode == 0 and len(result.stdout) > 100:
+                return result.stdout
+        except Exception as e:
+            logging.warning('ffmpeg frame extraction failed: %s', e)
+        return None
+
     @extend_schema(
         summary='Take a screenshot of the current display',
         responses={
@@ -512,14 +610,6 @@ class ScreenshotViewV2(APIView):
     )
     @authorized
     def get(self, request):
-        try:
-            from PIL import Image
-        except ImportError:
-            return Response(
-                {'error': 'Pillow is not installed'},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
         width = request.query_params.get('width', None)
         quality = int(request.query_params.get('quality', 70))
         quality = max(10, min(100, quality))
@@ -535,6 +625,33 @@ class ScreenshotViewV2(APIView):
                 content_type='image/jpeg',
             )
 
+        # If a video is currently playing, extract a frame via ffmpeg
+        # (VLC uses hardware overlay on Pi4 which bypasses /dev/fb0)
+        # Default to 640px wide for video to keep file size small (~30-50KB)
+        video_path, elapsed = self._get_current_video()
+        if video_path:
+            video_width = width or '640'
+            video_quality = min(quality, 60)
+            jpeg_bytes = self._ffmpeg_frame(
+                video_path, elapsed, video_quality, video_width
+            )
+            if jpeg_bytes:
+                if width is None:
+                    ScreenshotViewV2._cache = jpeg_bytes
+                    ScreenshotViewV2._cache_time = now
+                return HttpResponse(
+                    jpeg_bytes, content_type='image/jpeg'
+                )
+
+        # Fallback: framebuffer capture (works for images and web pages)
+        try:
+            from PIL import Image
+        except ImportError:
+            return Response(
+                {'error': 'Pillow is not installed'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
         fb_path = '/dev/fb0'
         if not path.exists(fb_path):
             return Response(
@@ -543,7 +660,6 @@ class ScreenshotViewV2(APIView):
             )
 
         try:
-            # Read framebuffer dimensions
             fb_size_path = '/sys/class/graphics/fb0/virtual_size'
             fb_bits_path = '/sys/class/graphics/fb0/bits_per_pixel'
 

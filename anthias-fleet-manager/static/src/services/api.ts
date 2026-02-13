@@ -41,7 +41,7 @@ async function apiRequest<T = any>(
     let errorMessage = `HTTP ${response.status}`
     try {
       const errorData = await response.json()
-      errorMessage = errorData.detail || errorData.message || JSON.stringify(errorData)
+      errorMessage = errorData.error || errorData.detail || errorData.message || JSON.stringify(errorData)
     } catch {
       errorMessage = response.statusText || errorMessage
     }

@@ -10,8 +10,12 @@ logger = logging.getLogger(__name__)
 
 
 class PlayerConnectionError(Exception):
-    """Raised when a player cannot be reached."""
-    pass
+    """Raised when a player cannot be reached or returns an error."""
+
+    def __init__(self, message, status_code=None, response_data=None):
+        super().__init__(message)
+        self.status_code = status_code
+        self.response_data = response_data
 
 
 def _build_session():
@@ -86,12 +90,22 @@ class AnthiasAPIClient:
                 f'Player {self.player.name} at {url} returned repeated errors'
             ) from exc
         except HTTPError as exc:
+            resp = exc.response
+            code = resp.status_code
             logger.warning(
                 'HTTP error from player %s (%s): %s',
                 self.player.name, url, exc,
             )
+            # Try to extract the response body for validation errors
+            response_data = None
+            try:
+                response_data = resp.json()
+            except (ValueError, AttributeError):
+                pass
             raise PlayerConnectionError(
-                f'Player {self.player.name} at {url} returned {exc.response.status_code}'
+                f'Player {self.player.name} at {url} returned {code}',
+                status_code=code,
+                response_data=response_data,
             ) from exc
 
     def get_info(self):

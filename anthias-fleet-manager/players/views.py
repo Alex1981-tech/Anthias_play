@@ -18,6 +18,49 @@ from .services import AnthiasAPIClient, PlayerConnectionError
 logger = logging.getLogger(__name__)
 
 
+def _format_player_error(exc):
+    """Extract a human-readable error from PlayerConnectionError.
+
+    DRF validation errors come as dicts like:
+        {"field": ["msg1", "msg2"], "non_field_errors": ["msg3"]}
+    Player custom errors come as:
+        {"error": "some message"}
+    """
+    data = exc.response_data
+    if not data:
+        return str(exc), status.HTTP_502_BAD_GATEWAY
+
+    # Player-side HTTP status → forward as-is for 4xx
+    http_status = status.HTTP_502_BAD_GATEWAY
+    if exc.status_code and 400 <= exc.status_code < 500:
+        http_status = exc.status_code
+
+    # {"error": "..."} format
+    if isinstance(data, dict) and 'error' in data:
+        return data['error'], http_status
+
+    # {"detail": "..."} format (DRF generic)
+    if isinstance(data, dict) and 'detail' in data:
+        return data['detail'], http_status
+
+    # DRF serializer validation: {"field": ["msg", ...], ...}
+    if isinstance(data, dict):
+        messages = []
+        for field, errors in data.items():
+            if isinstance(errors, list):
+                for msg in errors:
+                    if field == 'non_field_errors':
+                        messages.append(str(msg))
+                    else:
+                        messages.append(f'{field}: {msg}')
+            else:
+                messages.append(f'{field}: {errors}')
+        if messages:
+            return '; '.join(messages), http_status
+
+    return str(exc), http_status
+
+
 def _safe_int(value, default, field_name='value'):
     """Parse an int from request data, returning default on None or raising 400 on bad input."""
     if value is None:
@@ -440,7 +483,8 @@ class PlayerViewSet(viewsets.ModelViewSet):
             data = client.get_schedule_slots()
             return Response(data)
         except PlayerConnectionError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            msg, code = _format_player_error(exc)
+            return Response({'error': msg}, status=code)
 
     @action(detail=True, methods=['get'], url_path='schedule-status')
     def schedule_status(self, request, pk=None):
@@ -451,7 +495,8 @@ class PlayerViewSet(viewsets.ModelViewSet):
             data = client.get_schedule_status()
             return Response(data)
         except PlayerConnectionError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            msg, code = _format_player_error(exc)
+            return Response({'error': msg}, status=code)
 
     @action(detail=True, methods=['post'], url_path='schedule-slot-create')
     def schedule_slot_create(self, request, pk=None):
@@ -462,7 +507,8 @@ class PlayerViewSet(viewsets.ModelViewSet):
             data = client.create_schedule_slot(request.data)
             return Response({'success': True, 'slot': data}, status=status.HTTP_201_CREATED)
         except PlayerConnectionError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            msg, code = _format_player_error(exc)
+            return Response({'error': msg}, status=code)
 
     @action(detail=True, methods=['put', 'patch'], url_path='schedule-slot-update')
     def schedule_slot_update(self, request, pk=None):
@@ -480,7 +526,8 @@ class PlayerViewSet(viewsets.ModelViewSet):
             data = client.update_schedule_slot(slot_id, update_data)
             return Response({'success': True, 'slot': data})
         except PlayerConnectionError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            msg, code = _format_player_error(exc)
+            return Response({'error': msg}, status=code)
 
     @action(detail=True, methods=['post'], url_path='schedule-slot-delete')
     def schedule_slot_delete(self, request, pk=None):
@@ -497,7 +544,8 @@ class PlayerViewSet(viewsets.ModelViewSet):
             client.delete_schedule_slot(slot_id)
             return Response({'success': True})
         except PlayerConnectionError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            msg, code = _format_player_error(exc)
+            return Response({'error': msg}, status=code)
 
     @action(detail=True, methods=['post'], url_path='schedule-slot-item-add')
     def schedule_slot_item_add(self, request, pk=None):
@@ -528,7 +576,8 @@ class PlayerViewSet(viewsets.ModelViewSet):
             data = client.add_slot_item(slot_id, item_data)
             return Response({'success': True, 'item': data}, status=status.HTTP_201_CREATED)
         except PlayerConnectionError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            msg, code = _format_player_error(exc)
+            return Response({'error': msg}, status=code)
 
     @action(detail=True, methods=['post'], url_path='schedule-slot-item-remove')
     def schedule_slot_item_remove(self, request, pk=None):
@@ -546,7 +595,8 @@ class PlayerViewSet(viewsets.ModelViewSet):
             client.delete_slot_item(slot_id, item_id)
             return Response({'success': True})
         except PlayerConnectionError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            msg, code = _format_player_error(exc)
+            return Response({'error': msg}, status=code)
 
     @action(detail=True, methods=['put', 'patch'], url_path='schedule-slot-item-update')
     def schedule_slot_item_update(self, request, pk=None):
@@ -568,7 +618,8 @@ class PlayerViewSet(viewsets.ModelViewSet):
             data = client.update_slot_item(slot_id, item_id, update_data)
             return Response({'success': True, 'item': data})
         except PlayerConnectionError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            msg, code = _format_player_error(exc)
+            return Response({'error': msg}, status=code)
 
     @action(detail=True, methods=['post'], url_path='schedule-slot-items-reorder')
     def schedule_slot_items_reorder(self, request, pk=None):
@@ -586,7 +637,8 @@ class PlayerViewSet(viewsets.ModelViewSet):
             data = client.reorder_slot_items(slot_id, ids)
             return Response(data)
         except PlayerConnectionError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+            msg, code = _format_player_error(exc)
+            return Response({'error': msg}, status=code)
 
     @action(detail=True, methods=['get'], url_path=r'asset-content/(?P<asset_id>[^/.]+)')
     def asset_content(self, request, pk=None, asset_id=None):

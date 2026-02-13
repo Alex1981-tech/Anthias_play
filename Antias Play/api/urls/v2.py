@@ -1,5 +1,13 @@
 from django.urls import path
 
+from api.views.schedule import (
+    ScheduleSlotDetailView,
+    ScheduleSlotItemDetailView,
+    ScheduleSlotItemListView,
+    ScheduleSlotItemOrderView,
+    ScheduleSlotListView,
+    ScheduleStatusView,
+)
 from api.views.v2 import (
     AssetContentViewV2,
     AssetListViewV2,
@@ -65,5 +73,36 @@ def get_url_patterns():
             'v2/screenshot',
             ScreenshotViewV2.as_view(),
             name='screenshot_v2',
+        ),
+        # Schedule slots
+        path(
+            'v2/schedule/slots',
+            ScheduleSlotListView.as_view(),
+            name='schedule_slot_list',
+        ),
+        path(
+            'v2/schedule/slots/<str:slot_id>',
+            ScheduleSlotDetailView.as_view(),
+            name='schedule_slot_detail',
+        ),
+        path(
+            'v2/schedule/slots/<str:slot_id>/items',
+            ScheduleSlotItemListView.as_view(),
+            name='schedule_slot_item_list',
+        ),
+        path(
+            'v2/schedule/slots/<str:slot_id>/items/order',
+            ScheduleSlotItemOrderView.as_view(),
+            name='schedule_slot_item_order',
+        ),
+        path(
+            'v2/schedule/slots/<str:slot_id>/items/<str:item_id>',
+            ScheduleSlotItemDetailView.as_view(),
+            name='schedule_slot_item_detail',
+        ),
+        path(
+            'v2/schedule/status',
+            ScheduleStatusView.as_view(),
+            name='schedule_status',
         ),
     ]

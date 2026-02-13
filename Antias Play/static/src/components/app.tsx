@@ -9,6 +9,7 @@ import { store } from '@/store/index'
 import { Integrations } from '@/components/integrations'
 import { Navbar } from '@/components/navbar'
 import { ScheduleOverview } from '@/components/home'
+import { SchedulePage } from '@/components/schedule'
 import { Settings } from '@/components/settings'
 import { SystemInfo } from '@/components/system-info'
 import { Footer } from '@/components/footer'
@@ -34,6 +35,7 @@ export const App = () => {
 
       <Routes>
         <Route path="/" element={<ScheduleOverview />} />
+        <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/integrations" element={<Integrations />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/system-info" element={<SystemInfo />} />

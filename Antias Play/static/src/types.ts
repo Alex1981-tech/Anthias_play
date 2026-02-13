@@ -74,6 +74,85 @@ export interface ExtendedWindow extends Window {
   anthiasWebSocket?: WebSocket
 }
 
+// Schedule-related types
+export type SlotType = 'default' | 'time' | 'event'
+
+export interface ScheduleSlot {
+  slot_id: string
+  name: string
+  slot_type: SlotType
+  time_from: string  // "HH:MM:SS"
+  time_to: string    // "HH:MM:SS"
+  days_of_week: number[]  // 1=Mon .. 7=Sun
+  is_default: boolean
+  start_date: string | null
+  end_date: string | null
+  no_loop: boolean
+  sort_order: number
+  items: ScheduleSlotItem[]
+  is_currently_active: boolean
+}
+
+export interface ScheduleSlotItem {
+  item_id: string
+  slot_id: string
+  asset_id: string
+  sort_order: number
+  duration_override: number | null
+  asset_name: string
+  asset_uri: string
+  asset_mimetype: string
+  asset_duration: number
+  effective_duration: number
+}
+
+export interface ScheduleStatus {
+  schedule_enabled: boolean
+  current_slot: ScheduleSlot | null
+  next_change_at: string | null
+  total_slots: number
+  using_default: boolean
+}
+
+export interface CreateSlotData {
+  name: string
+  slot_type: SlotType
+  time_from?: string
+  time_to?: string
+  days_of_week?: number[]
+  is_default: boolean
+  start_date?: string | null
+  end_date?: string | null
+  no_loop?: boolean
+}
+
+export interface UpdateSlotData {
+  slot_id: string
+  name?: string
+  slot_type?: SlotType
+  time_from?: string
+  time_to?: string
+  days_of_week?: number[]
+  is_default?: boolean
+  start_date?: string | null
+  end_date?: string | null
+  no_loop?: boolean
+}
+
+export interface AddSlotItemData {
+  slot_id: string
+  asset_id: string
+  sort_order?: number
+  duration_override?: number | null
+}
+
+export interface ScheduleState {
+  slots: ScheduleSlot[]
+  status: ScheduleStatus | null
+  loading: boolean
+  error: string | null
+}
+
 // Redux store types
 export interface RootState {
   assets: {
@@ -128,6 +207,7 @@ export interface RootState {
     error: string | null
   }
   websocket: WebSocketState
+  schedule: ScheduleState
 }
 
 // Component prop types
@@ -153,6 +233,7 @@ export interface AssetRowProps {
   isProcessing?: number
   style?: React.CSSProperties
   showDragHandle?: boolean
+  hideActivityToggle?: boolean
   dragHandleProps?: React.HTMLAttributes<HTMLElement>
   isDragging?: boolean
   onEditAsset?: (asset: AssetEditData) => void

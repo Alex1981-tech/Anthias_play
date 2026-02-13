@@ -38,8 +38,10 @@ import {
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
 import { players as playersApi, media as mediaApi, folders as foldersApi, schedule as scheduleApi } from '@/services/api'
+import { translateApiError } from '@/utils/translateError'
 import type { Player, PlayerInfo, PlayerAsset, MediaFile, MediaFolder } from '@/types'
 import { PlayerSchedule } from './player-schedule'
+import { ScheduleTimeline } from './schedule-timeline'
 
 const getAssetTypeIcon = (mimetype: string) => {
   if (!mimetype) return <FaFile />
@@ -187,6 +189,10 @@ const PlayerDetail: React.FC = () => {
   // Schedule mode detection
   const [scheduleEnabled, setScheduleEnabled] = useState(false)
   const handleScheduleChange = useCallback((enabled: boolean) => setScheduleEnabled(enabled), [])
+
+  // Schedule slots for timeline
+  const [scheduleSlots, setScheduleSlots] = useState<any[]>([])
+  const handleSlotsLoaded = useCallback((slots: any[]) => setScheduleSlots(slots), [])
 
   // Player settings modal state
   const [showSettingsModal, setShowSettingsModal] = useState(false)
@@ -576,7 +582,7 @@ const PlayerDetail: React.FC = () => {
         handleScreenshot()
       }, 3000)
     } catch (err: any) {
-      Swal.fire({ icon: 'error', title: t('common.error'), text: err.message })
+      Swal.fire({ icon: 'error', title: t('common.error'), text: translateApiError(err.message, t) })
     }
   }
 
@@ -1256,8 +1262,11 @@ const PlayerDetail: React.FC = () => {
         </div>
       )}
 
+      {/* Schedule Timeline */}
+      {scheduleSlots.length > 0 && <ScheduleTimeline slots={scheduleSlots} />}
+
       {/* Schedule Slots */}
-      <PlayerSchedule playerId={id!} isOnline={player.is_online} onScheduleChange={handleScheduleChange} />
+      <PlayerSchedule playerId={id!} isOnline={player.is_online} onScheduleChange={handleScheduleChange} onSlotsLoaded={handleSlotsLoaded} />
 
       {/* Assets */}
       {assetsLoading ? (

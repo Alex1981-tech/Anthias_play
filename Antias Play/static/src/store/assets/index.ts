@@ -6,6 +6,7 @@ import {
   toggleAssetEnabled,
 } from '@/store/assets/assets-thunks'
 import {
+  selectAllAssets,
   selectActiveAssets,
   selectInactiveAssets,
 } from '@/store/assets/assets-selectors'
@@ -30,6 +31,7 @@ export {
   fetchAssets,
   updateAssetOrder,
   toggleAssetEnabled,
+  selectAllAssets,
   selectActiveAssets,
   selectInactiveAssets,
   // Asset Modal exports

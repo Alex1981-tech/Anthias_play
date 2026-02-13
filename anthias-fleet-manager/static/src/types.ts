@@ -91,13 +91,19 @@ export interface PlaybackLogResponse {
   tracking_info: Record<string, { name: string; tracking_since: string | null }>
 }
 
+export type SlotType = 'default' | 'time' | 'event'
+
 export interface ScheduleSlot {
   slot_id: string
   name: string
+  slot_type: SlotType
   time_from: string
   time_to: string
   days_of_week: number[]
   is_default: boolean
+  start_date: string | null
+  end_date: string | null
+  no_loop: boolean
   sort_order: number
   items: ScheduleSlotItem[]
   is_currently_active: boolean

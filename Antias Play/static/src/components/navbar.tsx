@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import {
   FaArrowCircleDown,
   FaRegClock,
+  FaCalendarAlt,
   FaCog,
   FaPlusSquare,
   FaTasks,
@@ -104,6 +105,20 @@ export const Navbar = () => {
                   </span>
                   <span className="d-none d-lg-inline">{t('nav.scheduleOverview')}</span>
                   <span className="d-lg-none">{t('nav.schedule')}</span>
+                </NavLink>
+              </li>
+
+              <li className="nav-item">
+                <NavLink
+                  to="/schedule"
+                  className="nav-link"
+                  onClick={handleNavLinkClick}
+                >
+                  <span className="pe-1">
+                    <FaCalendarAlt />
+                  </span>
+                  <span className="d-none d-lg-inline">{t('nav.slots')}</span>
+                  <span className="d-lg-none">{t('nav.slots')}</span>
                 </NavLink>
               </li>
 

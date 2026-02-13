@@ -146,32 +146,34 @@ export const AssetRow = forwardRef<HTMLTableRowElement, AssetRowProps>(
           >
             {formatDuration(props.duration)}
           </td>
-          <td style={{ width: '7%' }}>
-            {props.isProcessing === 1 ? (
-              <div className="text-center">
-                <small className="text-muted">{t('assets.processing')}</small>
-              </div>
-            ) : (
-              <div
-                className={classNames(
-                  'form-check',
-                  'form-switch',
-                  'd-flex',
-                  'justify-content-center',
-                )}
-              >
-                <input
-                  className={classNames('form-check-input', 'shadow-none')}
-                  type="checkbox"
-                  role="switch"
-                  id={`asset-switch-${props.assetId}`}
-                  checked={props.isEnabled}
-                  onChange={handleToggle}
-                  disabled={isDisabled}
-                />
-              </div>
-            )}
-          </td>
+          {!props.hideActivityToggle && (
+            <td style={{ width: '7%' }}>
+              {props.isProcessing === 1 ? (
+                <div className="text-center">
+                  <small className="text-muted">{t('assets.processing')}</small>
+                </div>
+              ) : (
+                <div
+                  className={classNames(
+                    'form-check',
+                    'form-switch',
+                    'd-flex',
+                    'justify-content-center',
+                  )}
+                >
+                  <input
+                    className={classNames('form-check-input', 'shadow-none')}
+                    type="checkbox"
+                    role="switch"
+                    id={`asset-switch-${props.assetId}`}
+                    checked={props.isEnabled}
+                    onChange={handleToggle}
+                    disabled={isDisabled}
+                  />
+                </div>
+              )}
+            </td>
+          )}
           <td className={classNames('asset_row_btns', 'text-center')}>
             <ActionButtons
               isDisabled={isDisabled || props.isProcessing === 1}

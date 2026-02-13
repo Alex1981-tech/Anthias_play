@@ -294,6 +294,24 @@
     "deselectAll": "Deselect All",
     "addingProgress": "Adding {{current}}/{{total}}...",
     "deployAndAdd": "Deploy & Add",
+    "chooseSlotType": "Choose Slot Type",
+    "slotTypeDefault": "Default",
+    "slotTypeDefaultDesc": "Plays when no other slot is active. Only one allowed.",
+    "slotTypeTime": "Time Slot",
+    "slotTypeTimeDesc": "Plays during a set time range on selected days of the week.",
+    "slotTypeEvent": "Event",
+    "slotTypeEventDesc": "Plays content in order without looping. Highest priority.",
+    "eventSlot": "Event",
+    "eventSlots": "Events",
+    "recurrence": "Recurrence",
+    "recurrenceOnce": "One-time",
+    "recurrenceDaily": "Daily",
+    "recurrenceWeekly": "Selected days",
+    "startDate": "Date",
+    "endDate": "End date",
+    "dateRangeHint": "Optional: limit to a date range",
+    "autoEndTime": "End time is calculated from content duration",
+    "noEndTimeYet": "Add content to calculate end time",
     "failed": "Operation failed",
     "connectionError": "Cannot connect to player",
     "days": {
@@ -304,6 +322,19 @@
       "5": "Fri",
       "6": "Sat",
       "7": "Sun"
+    },
+    "timeline": {
+      "title": "Schedule Timeline",
+      "day": "Day",
+      "week": "Week",
+      "month": "Month",
+      "year": "Year",
+      "defaultSlot": "Default",
+      "timeSlot": "Time",
+      "eventSlot": "Event",
+      "items": "items",
+      "noSlots": "No schedule slots configured",
+      "today": "Today"
     }
   },
   "playerSettings": {
@@ -344,6 +375,26 @@
   },
   "footer": {
     "copyright": "Anthias Fleet Manager"
+  },
+  "apiErrors": {
+    "slotNotFound": "Slot not found",
+    "assetNotFound": "Asset not found",
+    "assetAlreadyInSlot": "This asset is already in this slot",
+    "itemNotFound": "Item not found",
+    "daysOfWeekInvalid": "Days of week must be a list of integers 1–7",
+    "daysOfWeekEmpty": "Days of week must be a non-empty list",
+    "invalidDay": "Invalid day value. Must be 1 (Mon) – 7 (Sun)",
+    "defaultSlotExists": "A default slot already exists. Only one is allowed",
+    "timeRequired": "Start time and end time are required for non-default slots",
+    "timeMustDiffer": "Start time and end time must be different",
+    "timeOverlap": "Time range overlaps with another slot on shared days",
+    "connectionFailed": "Cannot connect to player. The player may be offline or unreachable",
+    "repeatedErrors": "Player returned repeated errors",
+    "httpError": "Server error (HTTP {{code}})",
+    "networkError": "Network error. Check your connection",
+    "uploadFailed": "Upload failed",
+    "backupFailed": "Backup failed",
+    "screenshotFailed": "Screenshot capture failed"
   },
   "language": {
     "en": "English",

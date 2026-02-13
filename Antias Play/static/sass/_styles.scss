@@ -66,10 +66,25 @@ body {
 
   table {
     color: #FFFFFF;
+    background-color: transparent;
+    --bs-table-color: #FFFFFF;
+    --bs-table-bg: transparent;
+    --bs-table-striped-color: #FFFFFF;
+
+    thead > tr > th {
+      background-color: transparent;
+      color: #FFFFFF;
+      border-bottom-color: rgba(255, 255, 255, 0.3);
+    }
 
     tbody > tr {
-      background-color: $anthias-purple-2;
+      background-color: transparent;
       color: rgba(255, 255, 255, 0.8);
+
+      > td {
+        background-color: transparent;
+        color: rgba(255, 255, 255, 0.8);
+      }
     }
   }
 

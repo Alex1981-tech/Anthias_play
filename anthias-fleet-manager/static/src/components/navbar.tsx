@@ -22,9 +22,7 @@ const Navbar: React.FC = () => {
     <nav className="fm-navbar">
       <div className="container-fluid d-flex align-items-center px-3 h-100">
         <NavLink to="/" className="navbar-brand" onClick={closeMenu}>
-          <span className="brand-text">
-            <span className="brand-highlight">Anthias</span> Fleet Manager
-          </span>
+          <img src="/static/img/logo.svg" alt="Anthias Fleet Manager" />
         </NavLink>
 
         <button
