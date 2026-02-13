@@ -814,6 +814,38 @@ def playback_log(request):
     })
 
 
+@api_view(['GET'])
+def playback_stats(request):
+    """Return total playback duration per asset_name (in seconds).
+
+    Uses SQL LEAD() window function to compute duration between consecutive
+    'started' events per player.  The last event per player is skipped
+    (no way to know when it ended).
+    """
+    from django.db import connection
+
+    sql = """
+        SELECT asset_name, SUM(dur) AS total_seconds
+        FROM (
+            SELECT asset_name,
+                   EXTRACT(EPOCH FROM
+                       LEAD(timestamp) OVER (PARTITION BY player_id ORDER BY timestamp)
+                       - timestamp
+                   ) AS dur
+            FROM players_playbacklog
+            WHERE event = 'started'
+        ) sub
+        WHERE dur IS NOT NULL AND dur > 0 AND dur < 86400
+        GROUP BY asset_name
+    """
+    with connection.cursor() as cur:
+        cur.execute(sql)
+        rows = cur.fetchall()
+
+    stats = {row[0]: round(row[1]) for row in rows}
+    return Response({'stats': stats})
+
+
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def register_player(request):

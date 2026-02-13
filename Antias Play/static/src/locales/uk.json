@@ -95,7 +95,14 @@
     "saveSettings": "Зберегти",
     "saveSuccess": "Налаштування успішно збережено.",
     "saveError": "Не вдалося зберегти налаштування",
-    "language": "Мова"
+    "language": "Мова",
+    "displaySchedule": "Розклад дисплея",
+    "displayScheduleDesc": "Керування увімкненням/вимкненням ТВ через HDMI-CEC. Raspberry Pi працює постійно.",
+    "scheduleEnabled": "Увімкнути розклад",
+    "screenOffAllDay": "Екран вимкнений весь день",
+    "applyToAll": "Для всіх",
+    "applyWeekdays": "Будні",
+    "applyWeekend": "Вихідні"
   },
   "backup": {
     "title": "Резервна копія",
@@ -269,6 +276,9 @@
   },
   "languages": {
     "en": "English",
-    "uk": "Українська"
+    "uk": "Українська",
+    "fr": "Français",
+    "de": "Deutsch",
+    "pl": "Polski"
   }
 }

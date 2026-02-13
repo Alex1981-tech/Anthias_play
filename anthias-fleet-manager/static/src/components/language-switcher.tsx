@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+import { pushLanguageToPlayers } from '@/services/api'
 
 interface LanguageOption {
   code: string
@@ -10,6 +11,9 @@ interface LanguageOption {
 const languages: LanguageOption[] = [
   { code: 'en', label: 'English', flag: 'EN' },
   { code: 'uk', label: 'Ukrainian', flag: 'UA' },
+  { code: 'fr', label: 'Français', flag: 'FR' },
+  { code: 'de', label: 'Deutsch', flag: 'DE' },
+  { code: 'pl', label: 'Polski', flag: 'PL' },
 ]
 
 const LanguageSwitcher: React.FC = () => {
@@ -34,6 +38,7 @@ const LanguageSwitcher: React.FC = () => {
     document.cookie = `django_language=${code};path=/;max-age=${365 * 24 * 60 * 60}`
     document.documentElement.lang = code
     setIsOpen(false)
+    pushLanguageToPlayers(code)
   }
 
   return (

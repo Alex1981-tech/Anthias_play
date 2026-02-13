@@ -20,9 +20,12 @@ import {
   FaFolder,
   FaFolderOpen,
   FaFolderPlus,
+  FaClock,
+  FaTh,
+  FaList,
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
-import { media as mediaApi, folders as foldersApi } from '@/services/api'
+import { media as mediaApi, folders as foldersApi, playbackLog } from '@/services/api'
 import type { MediaFile, MediaFolder } from '@/types'
 
 function formatFileSize(bytes: number): string {
@@ -38,6 +41,26 @@ function getDomain(url: string): string {
   } catch {
     return url
   }
+}
+
+const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp']
+
+function isImageUrl(url: string): boolean {
+  try {
+    const path = new URL(url).pathname.toLowerCase()
+    return IMAGE_EXTENSIONS.some((ext) => path.endsWith(ext))
+  } catch {
+    return false
+  }
+}
+
+function formatPlaybackDuration(seconds: number): string {
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = Math.floor(seconds % 60)
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`
+  if (m > 0) return `${m}m`
+  return `${s}s`
 }
 
 function FileTypeIcon({ type }: { type: string }) {
@@ -146,6 +169,18 @@ function FilePreview({ file }: { file: MediaFile }) {
           {getDomain(file.source_url || '')}
         </div>
       </div>
+    )
+  }
+  if (file.file_type === 'web' && file.source_url && isImageUrl(file.source_url)) {
+    return (
+      <img
+        src={file.source_url}
+        alt={file.name}
+        style={thumbStyle}
+        onError={(e) => {
+          (e.target as HTMLImageElement).style.display = 'none'
+        }}
+      />
     )
   }
   if (file.file_type === 'web') {
@@ -261,16 +296,24 @@ function PreviewModal({
               />
             )}
             {file.file_type === 'web' && file.source_url && (
-              <iframe
-                src={file.source_url}
-                title={file.name}
-                style={{
-                  width: '100%',
-                  height: '75vh',
-                  border: 'none',
-                  backgroundColor: '#fff',
-                }}
-              />
+              isImageUrl(file.source_url) ? (
+                <img
+                  src={file.source_url}
+                  alt={file.name}
+                  style={{ maxWidth: '100%', maxHeight: '75vh', objectFit: 'contain' }}
+                />
+              ) : (
+                <iframe
+                  src={file.source_url}
+                  title={file.name}
+                  style={{
+                    width: '100%',
+                    height: '75vh',
+                    border: 'none',
+                    backgroundColor: '#fff',
+                  }}
+                />
+              )
             )}
             {file.file_type === 'other' && (
               <div className="text-center text-white p-5">
@@ -471,6 +514,16 @@ const ContentPage: React.FC = () => {
   const [previewFile, setPreviewFile] = useState<MediaFile | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
 
+  // View mode
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    const saved = localStorage.getItem('content-view-mode')
+    return saved === 'list' ? 'list' : 'grid'
+  })
+  const handleViewMode = (mode: 'grid' | 'list') => {
+    setViewMode(mode)
+    localStorage.setItem('content-view-mode', mode)
+  }
+
   // Filters
   const [activeFilter, setActiveFilter] = useState<FilterType>('all')
 
@@ -479,6 +532,9 @@ const ContentPage: React.FC = () => {
   const [activeFolder, setActiveFolder] = useState<string | null>(null) // null = all, 'none' = no folder, uuid = specific
   const [showNewFolder, setShowNewFolder] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
+
+  // Playback stats
+  const [playbackStats, setPlaybackStats] = useState<Record<string, number>>({})
 
   const loadFiles = useCallback(async () => {
     try {
@@ -503,6 +559,7 @@ const ContentPage: React.FC = () => {
   useEffect(() => {
     loadFiles()
     loadFolders()
+    playbackLog.stats().then((r) => setPlaybackStats(r.stats)).catch(() => {})
   }, [loadFiles, loadFolders])
 
   // Auto-refresh while any file is processing
@@ -738,7 +795,7 @@ const ContentPage: React.FC = () => {
           </h5>
         </div>
         <div className="fm-card-body">
-          {/* Type filters */}
+          {/* Type filters + view toggle */}
           <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
             {filterButtons.map((fb) => (
               <button
@@ -763,7 +820,7 @@ const ContentPage: React.FC = () => {
             )}
             {activeFolder && activeFolder !== 'none' && (
               <button
-                className="btn btn-sm btn-outline-danger ms-auto"
+                className="btn btn-sm btn-outline-danger"
                 style={{ borderRadius: '20px', fontSize: '0.78rem', padding: '3px 12px' }}
                 onClick={(e) => {
                   const folder = folders.find(f => f.id === activeFolder)
@@ -774,6 +831,25 @@ const ContentPage: React.FC = () => {
                 {t('content.deleteFolder')}
               </button>
             )}
+            {/* View mode toggle */}
+            <div className="btn-group ms-auto" role="group">
+              <button
+                className={`btn btn-sm ${viewMode === 'grid' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => handleViewMode('grid')}
+                title={t('content.viewGrid')}
+                style={{ padding: '3px 8px' }}
+              >
+                <FaTh style={{ fontSize: '0.8rem' }} />
+              </button>
+              <button
+                className={`btn btn-sm ${viewMode === 'list' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => handleViewMode('list')}
+                title={t('content.viewList')}
+                style={{ padding: '3px 8px' }}
+              >
+                <FaList style={{ fontSize: '0.8rem' }} />
+              </button>
+            </div>
           </div>
 
           {/* Folders grid — Windows-style icons */}
@@ -868,7 +944,7 @@ const ContentPage: React.FC = () => {
               {folders.length > 0 && <hr className="my-3" />}
             </div>
 
-          {/* File grid */}
+          {/* File grid / list */}
           {loadingFiles ? (
             <p className="text-muted text-center">{t('common.loading')}</p>
           ) : filteredFiles.length === 0 ? (
@@ -877,7 +953,226 @@ const ContentPage: React.FC = () => {
               <p className="text-muted mb-0">{files.length === 0 ? t('content.empty') : t('common.noResults')}</p>
               {files.length === 0 && <small className="text-muted">{t('content.emptyHint')}</small>}
             </div>
+          ) : viewMode === 'list' ? (
+            /* ===== LIST VIEW ===== */
+            <div className="table-responsive">
+              <table className="fm-table table table-hover mb-0" style={{ tableLayout: 'fixed' }}>
+                <colgroup>
+                  <col style={{ width: '72px' }} />
+                  <col />
+                  <col style={{ width: '80px' }} />
+                  <col style={{ width: '100px' }} />
+                  {folders.length > 0 && <col style={{ width: '130px' }} />}
+                  <col style={{ width: '90px' }} />
+                  <col style={{ width: '110px' }} />
+                </colgroup>
+                <tbody>
+                  {filteredFiles.map((file) => (
+                    <tr key={file.id}>
+                      {/* Thumbnail */}
+                      <td style={{ padding: '4px 6px', verticalAlign: 'middle' }}>
+                        {file.processing_status === 'processing' ? (
+                          <div
+                            style={{
+                              width: '64px',
+                              aspectRatio: '16/9',
+                              background: 'var(--bs-gray-200)',
+                              borderRadius: '4px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <FaSpinner style={{ fontSize: '1rem', animation: 'fm-spin 1s linear infinite', color: 'var(--bs-gray-500)' }} />
+                          </div>
+                        ) : file.file_type === 'image' && file.file ? (
+                          <img
+                            src={file.thumbnail_file_url || file.url}
+                            alt={file.name}
+                            style={{ width: '64px', aspectRatio: '16/9', objectFit: 'cover', borderRadius: '4px', display: 'block', cursor: 'pointer' }}
+                            onClick={() => setPreviewFile(file)}
+                          />
+                        ) : file.file_type === 'video' && file.file ? (
+                          file.thumbnail_file_url ? (
+                            <img
+                              src={file.thumbnail_file_url}
+                              alt={file.name}
+                              style={{ width: '64px', aspectRatio: '16/9', objectFit: 'cover', borderRadius: '4px', display: 'block', background: '#000', cursor: 'pointer' }}
+                              onClick={() => setPreviewFile(file)}
+                            />
+                          ) : (
+                            <video
+                              src={file.url}
+                              muted
+                              preload="metadata"
+                              style={{ width: '64px', aspectRatio: '16/9', objectFit: 'cover', borderRadius: '4px', display: 'block', cursor: 'pointer' }}
+                              onClick={() => setPreviewFile(file)}
+                            />
+                          )
+                        ) : file.file_type === 'web' && file.source_url && (file.thumbnail_url || isImageUrl(file.source_url)) ? (
+                          <img
+                            src={file.thumbnail_url || file.source_url}
+                            alt={file.name}
+                            style={{ width: '64px', aspectRatio: '16/9', objectFit: 'cover', borderRadius: '4px', display: 'block', cursor: 'pointer' }}
+                            onClick={() => setPreviewFile(file)}
+                            onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                          />
+                        ) : file.file_type === 'web' ? (
+                          <div
+                            style={{
+                              width: '64px',
+                              aspectRatio: '16/9',
+                              background: 'linear-gradient(135deg, #e8f4fd 0%, #d0e8f7 100%)',
+                              borderRadius: '4px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                            }}
+                            onClick={() => setPreviewFile(file)}
+                          >
+                            <img
+                              src={`https://www.google.com/s2/favicons?domain=${getDomain(file.source_url || '')}&sz=32`}
+                              alt=""
+                              style={{ width: '24px', height: '24px' }}
+                              onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                            />
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              width: '64px',
+                              aspectRatio: '16/9',
+                              backgroundColor: 'var(--bs-gray-200)',
+                              borderRadius: '4px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: '1.2rem',
+                              color: 'var(--bs-gray-500)',
+                              cursor: 'pointer',
+                            }}
+                            onClick={() => setPreviewFile(file)}
+                          >
+                            <FileTypeIcon type={file.file_type} />
+                          </div>
+                        )}
+                      </td>
+                      {/* Name */}
+                      <td style={{ padding: '4px 6px', verticalAlign: 'middle', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {editingId === file.id ? (
+                          <div className="d-flex gap-1" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="text"
+                              className="form-control form-control-sm"
+                              value={editName}
+                              onChange={(e) => setEditName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleRenameSave(file.id)
+                                if (e.key === 'Escape') setEditingId(null)
+                              }}
+                              autoFocus
+                            />
+                            <button className="btn btn-sm btn-success py-0" onClick={() => handleRenameSave(file.id)}>
+                              <FaCheck style={{ fontSize: '0.65rem' }} />
+                            </button>
+                            <button className="btn btn-sm btn-secondary py-0" onClick={() => setEditingId(null)}>
+                              <FaTimes style={{ fontSize: '0.65rem' }} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div>
+                            <div
+                              className="fw-medium text-truncate"
+                              style={{ fontSize: '0.8rem', cursor: 'pointer' }}
+                              title={file.name}
+                              onClick={() => { if (file.processing_status !== 'processing') setPreviewFile(file) }}
+                            >
+                              {file.name}
+                            </div>
+                            {file.processing_status === 'failed' && (
+                              <small className="text-danger d-flex align-items-center gap-1" style={{ fontSize: '0.65rem' }}>
+                                <FaExclamationTriangle /> {t('content.conversionFailed')}
+                              </small>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      {/* Type */}
+                      <td style={{ padding: '4px 6px', verticalAlign: 'middle', fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span className="d-inline-flex align-items-center gap-1">
+                          <FileTypeIcon type={file.file_type} />
+                          {file.file_type.charAt(0).toUpperCase() + file.file_type.slice(1)}
+                        </span>
+                      </td>
+                      {/* Size */}
+                      <td className="text-muted" style={{ padding: '4px 6px', verticalAlign: 'middle', fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {file.file_size > 0 ? formatFileSize(file.file_size) : '—'}
+                      </td>
+                      {/* Folder */}
+                      {folders.length > 0 && (
+                        <td style={{ padding: '4px 6px', verticalAlign: 'middle' }}>
+                          <select
+                            className="form-select form-select-sm"
+                            style={{ fontSize: '0.7rem', padding: '2px 24px 2px 6px', borderRadius: '4px', color: file.folder ? 'var(--bs-body-color)' : 'var(--bs-secondary)' }}
+                            value={file.folder || ''}
+                            onChange={(e) => handleMoveToFolder(file.id, e.target.value || null)}
+                          >
+                            <option value="">{t('content.noFolder')}</option>
+                            {folders.map((f) => (
+                              <option key={f.id} value={f.id}>{f.name}</option>
+                            ))}
+                          </select>
+                        </td>
+                      )}
+                      {/* Playback duration */}
+                      <td className="text-muted" style={{ padding: '4px 6px', verticalAlign: 'middle', fontSize: '0.75rem', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                        {playbackStats[file.name] > 0 && (
+                          <span className="d-inline-flex align-items-center gap-1 text-info">
+                            <FaClock />
+                            {formatPlaybackDuration(playbackStats[file.name])}
+                          </span>
+                        )}
+                      </td>
+                      {/* Actions */}
+                      <td style={{ padding: '4px 6px', verticalAlign: 'middle' }}>
+                        <div className="d-flex align-items-center justify-content-end gap-1">
+                          {file.source_url ? (
+                            <a
+                              href={file.source_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-sm btn-outline-primary py-0 px-1"
+                              title={t('content.openUrl')}
+                            >
+                              <FaExternalLinkAlt style={{ fontSize: '0.65rem' }} />
+                            </a>
+                          ) : (
+                            <span style={{ width: '26px' }} />
+                          )}
+                          <button
+                            className="btn btn-sm btn-outline-secondary py-0 px-1"
+                            title={t('content.rename')}
+                            onClick={(e) => handleRenameStart(e, file)}
+                          >
+                            <FaPen style={{ fontSize: '0.65rem' }} />
+                          </button>
+                          <button
+                            className="btn btn-sm btn-outline-danger py-0 px-1"
+                            title={t('common.delete')}
+                            onClick={(e) => handleDelete(e, file)}
+                          >
+                            <FaTrash style={{ fontSize: '0.65rem' }} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
+            /* ===== GRID VIEW ===== */
             <div className="row g-3">
               {filteredFiles.map((file) => (
                 <div key={file.id} className="col-6 col-md-4 col-lg-3">
@@ -1061,7 +1356,7 @@ const ContentPage: React.FC = () => {
                           </select>
                         </div>
                       )}
-                      <div className="d-flex gap-1 mt-1" onClick={(e) => e.stopPropagation()}>
+                      <div className="d-flex align-items-center gap-1 mt-1" onClick={(e) => e.stopPropagation()}>
                         {file.source_url && (
                           <a
                             href={file.source_url}
@@ -1087,6 +1382,12 @@ const ContentPage: React.FC = () => {
                         >
                           <FaTrash style={{ fontSize: '0.65rem' }} />
                         </button>
+                        {playbackStats[file.name] > 0 && (
+                          <span className="ms-auto d-flex align-items-center gap-1 text-info" style={{ fontSize: '0.8rem' }} title={t('content.totalPlayTime')}>
+                            <FaClock />
+                            {formatPlaybackDuration(playbackStats[file.name])}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>

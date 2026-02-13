@@ -47,7 +47,13 @@
     "takeScreenshot": "Take Screenshot",
     "screenshotLoading": "Capturing screenshot...",
     "screenshotError": "Failed to capture screenshot",
-    "screenshotUnavailable": "Screenshot not available"
+    "screenshotUnavailable": "Screenshot not available",
+    "cpu": "CPU",
+    "disk": "Disk",
+    "throttleUnderVoltage": "Under-voltage!",
+    "throttleThrottled": "Throttled",
+    "throttleFreqCap": "Freq capped",
+    "throttlePastIssue": "was detected"
   },
   "groups": {
     "title": "Groups",
@@ -174,7 +180,10 @@
     "folderCreated": "Folder created",
     "folderDeleted": "Folder deleted",
     "fileMoved": "File moved",
-    "confirmDeleteFolder": "Delete folder? Files will remain in library."
+    "confirmDeleteFolder": "Delete folder? Files will remain in library.",
+    "totalPlayTime": "Total play time",
+    "viewGrid": "Grid",
+    "viewList": "List"
   },
   "assets": {
     "activeAssets": "Active Assets",
@@ -357,7 +366,14 @@
     "saveSuccess": "Settings saved successfully",
     "saveError": "Failed to save settings",
     "seconds": "seconds",
-    "loadError": "Failed to load settings"
+    "loadError": "Failed to load settings",
+    "displaySchedule": "Display Schedule",
+    "displayScheduleDesc": "Control TV screen on/off via HDMI-CEC. Raspberry Pi stays running.",
+    "scheduleEnabled": "Enable schedule",
+    "screenOffAllDay": "Screen off all day",
+    "applyToAll": "Apply to all",
+    "applyWeekdays": "Weekdays",
+    "applyWeekend": "Weekend"
   },
   "common": {
     "save": "Save",
@@ -398,6 +414,9 @@
   },
   "language": {
     "en": "English",
-    "uk": "Ukrainian"
+    "uk": "Ukrainian",
+    "fr": "Français",
+    "de": "Deutsch",
+    "pl": "Polski"
   }
 }

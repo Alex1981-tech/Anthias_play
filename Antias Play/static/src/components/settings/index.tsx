@@ -22,6 +22,7 @@ import { ToggleableSetting } from '@/components/settings/toggleable-setting'
 import { Update } from '@/components/settings/update'
 import { Resolution } from '@/components/settings/resolution'
 import { LanguagePicker } from '@/components/settings/language-picker'
+import { DisplayPowerScheduleSection } from '@/components/settings/display-power-schedule'
 
 export const Settings = () => {
   const { t } = useTranslation()
@@ -187,6 +188,8 @@ export const Settings = () => {
               />
 
               <LanguagePicker />
+
+              <DisplayPowerScheduleSection settings={settings} />
             </div>
 
             <div className="col-12">

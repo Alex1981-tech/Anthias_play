@@ -87,6 +87,8 @@ class DeviceSettingsSerializerV2(Serializer):
     use_24_hour_clock = BooleanField()
     debug_logging = BooleanField()
     username = CharField()
+    display_power_schedule = CharField(required=False, allow_blank=True, default='')
+    language = CharField()
 
 
 class UpdateDeviceSettingsSerializerV2(Serializer):
@@ -113,6 +115,7 @@ class UpdateDeviceSettingsSerializerV2(Serializer):
         ],
     )
     current_password = CharField(required=False, allow_blank=True)
+    language = CharField(required=False)
 
 
 class IntegrationsSerializerV2(Serializer):

@@ -1,4 +1,6 @@
-from datetime import timedelta
+import json
+import logging
+from datetime import datetime, timedelta
 from os import getenv, path
 
 import django
@@ -49,6 +51,9 @@ def setup_periodic_tasks(sender, **kwargs):
     sender.add_periodic_task(
         60 * 5, get_display_power.s(), name='display_power'
     )
+    sender.add_periodic_task(
+        60, enforce_display_schedule.s(), name='display_schedule'
+    )
 
 
 @celery.task(time_limit=30)
@@ -97,3 +102,62 @@ def shutdown_anthias():
                 shutdown_via_balena_supervisor()
     else:
         r.publish('hostcmd', 'shutdown')
+
+
+@celery.task(time_limit=30)
+def enforce_display_schedule():
+    """
+    Reads display_power_schedule from settings and sends CEC
+    power_on/standby commands when the desired state changes.
+    """
+    from settings import settings as app_settings
+
+    try:
+        app_settings.load()
+        raw = app_settings.get('display_power_schedule', '')
+        if not raw:
+            return
+
+        schedule = json.loads(raw)
+        if not isinstance(schedule, dict) or not schedule.get('enabled'):
+            return
+
+        days = schedule.get('days', {})
+        now = datetime.now()
+        day_key = str(now.isoweekday())  # 1=Mon .. 7=Sun
+        day_cfg = days.get(day_key)
+
+        if day_cfg is None:
+            # null = screen off all day
+            desired_on = False
+        else:
+            on_time = day_cfg.get('on', '00:00')
+            off_time = day_cfg.get('off', '23:59')
+            current_time = now.strftime('%H:%M')
+
+            if on_time <= off_time:
+                # Normal: e.g. 08:00 - 22:00
+                desired_on = on_time <= current_time < off_time
+            else:
+                # Overnight: e.g. 22:00 - 06:00
+                desired_on = current_time >= on_time or current_time < off_time
+
+        # Check if state changed since last enforcement
+        desired_str = '1' if desired_on else '0'
+        last_desired = r.get('display_schedule_desired')
+        if last_desired is not None:
+            last_desired = last_desired.decode() if isinstance(last_desired, bytes) else str(last_desired)
+        if last_desired == desired_str:
+            return  # No change needed
+
+        result = diagnostics.set_display_power(desired_on)
+        if result:
+            r.set('display_schedule_desired', desired_str, ex=120)
+            logging.info(
+                'Display schedule: turned %s (day=%s, time=%s)',
+                'ON' if desired_on else 'OFF', day_key, now.strftime('%H:%M')
+            )
+    except (json.JSONDecodeError, TypeError, KeyError) as e:
+        logging.warning('Display schedule error: %s', e)
+    except Exception as e:
+        logging.error('Display schedule unexpected error: %s', e)

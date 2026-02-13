@@ -31,6 +31,11 @@ export interface PlayerInfo {
   memory?: { total: number; used: number; free: number; available: number }
   ip_addresses?: string[]
   mac_address?: string
+  cpu_temp?: number | null
+  cpu_usage?: number
+  cpu_freq?: { current: number; max: number } | null
+  throttle_state?: number | null
+  disk_usage?: { total_gb: number; used_gb: number; free_gb: number; percent: number }
 }
 
 export interface MediaFolder {
@@ -81,6 +86,10 @@ export interface PlaybackLogEntry {
   mimetype: string
   event: 'started' | 'stopped'
   timestamp: string
+}
+
+export interface PlaybackStatsResponse {
+  stats: Record<string, number>
 }
 
 export interface PlaybackLogResponse {

@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
 import {
   FaDesktop,
   FaCheckCircle,
@@ -14,6 +13,7 @@ import { useAppDispatch, useAppSelector } from '@/store/index'
 import { fetchPlayers } from '@/store/playersSlice'
 import { fetchGroups } from '@/store/groupsSlice'
 import PlayerCard from './player-card'
+import PlayerForm from '../players/player-form'
 
 const Dashboard: React.FC = () => {
   const { t } = useTranslation()
@@ -24,6 +24,7 @@ const Dashboard: React.FC = () => {
   const [filterGroup, setFilterGroup] = useState<string>('all')
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [showPlayerForm, setShowPlayerForm] = useState(false)
 
   useEffect(() => {
     dispatch(fetchPlayers())
@@ -95,10 +96,10 @@ const Dashboard: React.FC = () => {
           </h1>
         </div>
         <div className="page-actions">
-          <Link to="/players" className="fm-btn-primary">
+          <button className="fm-btn-primary" onClick={() => setShowPlayerForm(true)}>
             <FaPlus />
             {t('dashboard.addPlayer')}
-          </Link>
+          </button>
         </div>
       </div>
 
@@ -168,10 +169,10 @@ const Dashboard: React.FC = () => {
             {players.length === 0 ? t('dashboard.noPlayersDesc') : ''}
           </p>
           {players.length === 0 && (
-            <Link to="/players" className="fm-btn-primary">
+            <button className="fm-btn-primary" onClick={() => setShowPlayerForm(true)}>
               <FaPlus />
               {t('dashboard.addPlayer')}
-            </Link>
+            </button>
           )}
         </div>
       ) : (
@@ -182,6 +183,18 @@ const Dashboard: React.FC = () => {
             </div>
           ))}
         </div>
+      )}
+
+      {showPlayerForm && (
+        <PlayerForm
+          player={null}
+          groups={groups}
+          onClose={() => setShowPlayerForm(false)}
+          onSaved={() => {
+            setShowPlayerForm(false)
+            dispatch(fetchPlayers())
+          }}
+        />
       )}
     </div>
   )

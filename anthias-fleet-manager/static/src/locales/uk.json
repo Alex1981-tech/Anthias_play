@@ -47,7 +47,13 @@
     "takeScreenshot": "Зробити скриншот",
     "screenshotLoading": "Захоплення скриншота...",
     "screenshotError": "Не вдалося зробити скриншот",
-    "screenshotUnavailable": "Скриншот недоступний"
+    "screenshotUnavailable": "Скриншот недоступний",
+    "cpu": "CPU",
+    "disk": "Диск",
+    "throttleUnderVoltage": "Низька напруга!",
+    "throttleThrottled": "Тротлінг",
+    "throttleFreqCap": "Обмеження частоти",
+    "throttlePastIssue": "було виявлено"
   },
   "groups": {
     "title": "Групи",
@@ -174,7 +180,10 @@
     "folderCreated": "Папку створено",
     "folderDeleted": "Папку видалено",
     "fileMoved": "Файл переміщено",
-    "confirmDeleteFolder": "Видалити папку? Файли залишаться в бібліотеці."
+    "confirmDeleteFolder": "Видалити папку? Файли залишаться в бібліотеці.",
+    "totalPlayTime": "Загальний час показу",
+    "viewGrid": "Сітка",
+    "viewList": "Список"
   },
   "assets": {
     "activeAssets": "Активні ресурси",
@@ -357,7 +366,14 @@
     "saveSuccess": "Налаштування збережено",
     "saveError": "Не вдалося зберегти налаштування",
     "seconds": "секунд",
-    "loadError": "Не вдалося завантажити налаштування"
+    "loadError": "Не вдалося завантажити налаштування",
+    "displaySchedule": "Розклад дисплея",
+    "displayScheduleDesc": "Керування увімкненням/вимкненням ТВ через HDMI-CEC. Raspberry Pi працює постійно.",
+    "scheduleEnabled": "Увімкнути розклад",
+    "screenOffAllDay": "Екран вимкнений весь день",
+    "applyToAll": "Для всіх",
+    "applyWeekdays": "Будні",
+    "applyWeekend": "Вихідні"
   },
   "common": {
     "save": "Зберегти",
@@ -398,6 +414,9 @@
   },
   "language": {
     "en": "Англійська",
-    "uk": "Українська"
+    "uk": "Українська",
+    "fr": "Французька",
+    "de": "Німецька",
+    "pl": "Польська"
   }
 }

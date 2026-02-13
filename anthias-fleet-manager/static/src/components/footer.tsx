@@ -8,28 +8,30 @@ const Footer: React.FC = () => {
 
   return (
     <footer className="fm-footer">
-      <p className="footer-text">
-        &copy; {currentYear}{' '}
-        <a
-          href="https://github.com/Screenly/Anthias"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {t('footer.copyright')}
-        </a>
-      </p>
-      <ul className="footer-links">
-        <li>
+      <div className="footer-inner">
+        <p className="footer-text">
+          &copy; {currentYear}{' '}
           <a
             href="https://github.com/Screenly/Anthias"
             target="_blank"
             rel="noopener noreferrer"
           >
-            <FaGithub style={{ marginRight: '0.3rem', verticalAlign: '-2px' }} />
-            GitHub
+            {t('footer.copyright')}
           </a>
-        </li>
-      </ul>
+        </p>
+        <ul className="footer-links">
+          <li>
+            <a
+              href="https://github.com/Screenly/Anthias"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <FaGithub style={{ marginRight: '0.3rem', verticalAlign: '-2px' }} />
+              GitHub
+            </a>
+          </li>
+        </ul>
+      </div>
     </footer>
   )
 }

@@ -4,8 +4,6 @@ import { useTranslation } from 'react-i18next'
 import {
   FaArrowLeft,
   FaSyncAlt,
-  FaPowerOff,
-  FaDownload,
   FaDesktop,
   FaMemory,
   FaHdd,
@@ -35,6 +33,10 @@ import {
   FaSort,
   FaFolder,
   FaFolderOpen,
+  FaThermometerHalf,
+  FaTachometerAlt,
+  FaBolt,
+  FaExclamationTriangle,
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
 import { players as playersApi, media as mediaApi, folders as foldersApi, schedule as scheduleApi } from '@/services/api'
@@ -211,6 +213,13 @@ const PlayerDetail: React.FC = () => {
     shuffle_playlist: false,
     use_24_hour_clock: false,
     debug_logging: false,
+  })
+  const [displaySchedule, setDisplaySchedule] = useState<{
+    enabled: boolean
+    days: Record<string, { on: string; off: string } | null>
+  }>({
+    enabled: false,
+    days: { '1': { on: '08:00', off: '22:00' }, '2': { on: '08:00', off: '22:00' }, '3': { on: '08:00', off: '22:00' }, '4': { on: '08:00', off: '22:00' }, '5': { on: '08:00', off: '22:00' }, '6': null, '7': null },
   })
 
   // Sorting
@@ -417,26 +426,6 @@ const PlayerDetail: React.FC = () => {
     }
   }
 
-  const handleShutdown = async () => {
-    if (!id) return
-    const result = await Swal.fire({
-      title: t('players.shutdown'),
-      text: `${t('common.confirm')}: ${player?.name}?`,
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonText: t('players.shutdown'),
-      cancelButtonText: t('common.cancel'),
-    })
-    if (result.isConfirmed) {
-      try {
-        await playersApi.shutdown(id)
-        Swal.fire({ icon: 'success', title: t('common.success'), timer: 1500, showConfirmButton: false })
-      } catch {
-        Swal.fire({ icon: 'error', title: t('common.error') })
-      }
-    }
-  }
-
   const handleScreenshot = async () => {
     if (!id) return
     setScreenshotLoading(true)
@@ -448,23 +437,6 @@ const PlayerDetail: React.FC = () => {
       Swal.fire({ icon: 'error', title: t('common.error'), text: t('players.screenshotError') })
     } finally {
       setScreenshotLoading(false)
-    }
-  }
-
-  const handleBackup = async () => {
-    if (!id) return
-    try {
-      const blob = await playersApi.backup(id)
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `${player?.name || 'player'}-backup.tar.gz`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-    } catch {
-      Swal.fire({ icon: 'error', title: t('common.error') })
     }
   }
 
@@ -607,6 +579,26 @@ const PlayerDetail: React.FC = () => {
         use_24_hour_clock: !!data.use_24_hour_clock,
         debug_logging: !!data.debug_logging,
       })
+      // Load display power schedule
+      if (data.display_power_schedule && typeof data.display_power_schedule === 'object') {
+        setDisplaySchedule({
+          enabled: !!data.display_power_schedule.enabled,
+          days: data.display_power_schedule.days || {
+            '1': { on: '08:00', off: '22:00' }, '2': { on: '08:00', off: '22:00' },
+            '3': { on: '08:00', off: '22:00' }, '4': { on: '08:00', off: '22:00' },
+            '5': { on: '08:00', off: '22:00' }, '6': null, '7': null,
+          },
+        })
+      } else {
+        setDisplaySchedule({
+          enabled: false,
+          days: {
+            '1': { on: '08:00', off: '22:00' }, '2': { on: '08:00', off: '22:00' },
+            '3': { on: '08:00', off: '22:00' }, '4': { on: '08:00', off: '22:00' },
+            '5': { on: '08:00', off: '22:00' }, '6': null, '7': null,
+          },
+        })
+      }
     } catch {
       Swal.fire({ icon: 'error', title: t('common.error'), text: t('playerSettings.loadError') })
       setShowSettingsModal(false)
@@ -632,6 +624,7 @@ const PlayerDetail: React.FC = () => {
         shuffle_playlist: settingsForm.shuffle_playlist,
         use_24_hour_clock: settingsForm.use_24_hour_clock,
         debug_logging: settingsForm.debug_logging,
+        display_power_schedule: displaySchedule,
       }
       // Save to player device
       await playersApi.saveSettings(id, payload)
@@ -1002,18 +995,6 @@ const PlayerDetail: React.FC = () => {
           </h1>
         </div>
         <div className="page-actions">
-          <button className="fm-btn-accent fm-btn-sm" onClick={handleReboot}>
-            <FaSyncAlt />
-            {t('players.reboot')}
-          </button>
-          <button className="fm-btn-danger fm-btn-sm" onClick={handleShutdown}>
-            <FaPowerOff />
-            {t('players.shutdown')}
-          </button>
-          <button className="fm-btn-outline fm-btn-sm" onClick={handleBackup}>
-            <FaDownload />
-            {t('players.backup')}
-          </button>
         </div>
       </div>
 
@@ -1021,15 +1002,26 @@ const PlayerDetail: React.FC = () => {
       <div className="fm-card fm-card-accent">
         <div className="fm-card-header d-flex justify-content-between align-items-center">
           <h5 className="card-title mb-0">{t('players.info')}</h5>
-          <button
-            className="fm-btn-outline fm-btn-sm"
-            onClick={handleOpenSettings}
-            disabled={!player.is_online}
-            title={t('playerSettings.title')}
-          >
-            <FaCog className="me-1" />
-            {t('playerSettings.title')}
-          </button>
+          <div className="d-flex gap-2">
+            <button
+              className="fm-btn-outline fm-btn-sm"
+              onClick={handleOpenSettings}
+              disabled={!player.is_online}
+              title={t('playerSettings.title')}
+            >
+              <FaCog className="me-1" />
+              {t('playerSettings.title')}
+            </button>
+            <button
+              className="fm-btn-accent fm-btn-sm"
+              onClick={handleReboot}
+              disabled={!player.is_online}
+              title={t('players.reboot')}
+            >
+              <FaSyncAlt className="me-1" />
+              {t('players.reboot')}
+            </button>
+          </div>
         </div>
         <div className="fm-card-body">
           <div className="row g-3">
@@ -1126,102 +1118,179 @@ const PlayerDetail: React.FC = () => {
             </div>
 
             {/* Info column */}
-            <div className="col-lg-7 col-md-6">
+            <div className="col-lg-7 col-md-6 d-flex flex-column">
               {infoLoading ? (
                 <div className="fm-loading">
                   <div className="spinner" />
                 </div>
               ) : info ? (
-                <div className="row g-2">
+                <div className="row flex-grow-1 align-content-center" style={{ fontSize: '0.9rem', rowGap: '14px' }}>
                   {info.anthias_version && (
                     <div className="col-sm-6">
                       <div className="d-flex align-items-center gap-2">
-                        <FaDesktop className="text-purple" style={{ fontSize: '13px' }} />
-                        <small className="fw-semibold">Version</small>
+                        <FaDesktop className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                        <span className="fw-semibold">Version:</span>
+                        <span className="text-muted text-truncate">{info.anthias_version}</span>
                       </div>
-                      <small className="text-muted">{info.anthias_version}</small>
                     </div>
                   )}
 
                   {info.device_model && (
                     <div className="col-sm-6">
                       <div className="d-flex align-items-center gap-2">
-                        <FaMicrochip className="text-purple" style={{ fontSize: '13px' }} />
-                        <small className="fw-semibold">Device</small>
+                        <FaMicrochip className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                        <span className="fw-semibold">Device:</span>
+                        <span className="text-muted text-truncate">{info.device_model}</span>
                       </div>
-                      <small className="text-muted">{info.device_model}</small>
                     </div>
                   )}
 
                   {info.uptime && (
                     <div className="col-sm-6">
                       <div className="d-flex align-items-center gap-2">
-                        <FaClock className="text-purple" style={{ fontSize: '13px' }} />
-                        <small className="fw-semibold">Uptime</small>
+                        <FaClock className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                        <span className="fw-semibold">Uptime:</span>
+                        <span className="text-muted">{info.uptime.days}d {info.uptime.hours}h</span>
                       </div>
-                      <small className="text-muted">
-                        {info.uptime.days}d {info.uptime.hours}h
-                      </small>
                     </div>
                   )}
 
+                  <div className="col-sm-6">
+                    <div className="d-flex align-items-center gap-2">
+                      <FaThermometerHalf
+                        style={{
+                          fontSize: '14px', flexShrink: 0,
+                          color: info.cpu_temp != null && info.cpu_temp >= 80 ? '#dc3545'
+                            : info.cpu_temp != null && info.cpu_temp >= 70 ? '#fd7e14'
+                            : '#8819c7',
+                        }}
+                      />
+                      <span className="fw-semibold">{t('players.cpu')}:</span>
+                      <span className="text-muted">
+                        {info.cpu_temp != null ? `${info.cpu_temp}°C` : '—'}
+                        {' · '}
+                        {info.cpu_usage != null ? `${info.cpu_usage.toFixed(0)}%` : '—'}
+                        {info.cpu_freq && <>{' · '}{(info.cpu_freq.current / 1000).toFixed(1)} GHz</>}
+                      </span>
+                    </div>
+                  </div>
+
                   {info.memory && (
                     <div className="col-sm-6">
-                      <div className="d-flex align-items-center gap-2">
-                        <FaMemory className="text-purple" style={{ fontSize: '13px' }} />
-                        <small className="fw-semibold">Memory</small>
+                      <div className="d-flex align-items-center gap-2 mb-1">
+                        <FaMemory className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                        <span className="fw-semibold">RAM:</span>
+                        <span className="text-muted">
+                          {formatMemory(info.memory.used)} / {formatMemory(info.memory.total)}
+                        </span>
                       </div>
-                      <small className="text-muted">
-                        {formatMemory(info.memory.used)} / {formatMemory(info.memory.total)}
-                      </small>
-                      <div className="progress mt-1" style={{ height: '4px' }}>
+                      <div className="progress" style={{ height: '4px' }}>
                         <div
                           className="progress-bar"
-                          style={{
-                            width: `${(info.memory.used / info.memory.total) * 100}%`,
-                          }}
+                          style={{ width: `${(info.memory.used / info.memory.total) * 100}%` }}
                         />
                       </div>
                     </div>
                   )}
 
                   <div className="col-sm-6">
-                    <div className="d-flex align-items-center gap-2">
-                      <FaHdd className="text-purple" style={{ fontSize: '13px' }} />
-                      <small className="fw-semibold">Disk</small>
-                    </div>
-                    <small className="text-muted">{info.free_space} free</small>
+                    {info.disk_usage ? (
+                      <>
+                        <div className="d-flex align-items-center gap-2 mb-1">
+                          <FaHdd className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                          <span className="fw-semibold">{t('players.disk')}:</span>
+                          <span className="text-muted">
+                            {info.disk_usage.used_gb} / {info.disk_usage.total_gb} GB
+                          </span>
+                        </div>
+                        <div className="progress" style={{ height: '4px' }}>
+                          <div
+                            className="progress-bar"
+                            style={{ width: `${info.disk_usage.percent}%` }}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <div className="d-flex align-items-center gap-2">
+                        <FaHdd className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                        <span className="fw-semibold">{t('players.disk')}:</span>
+                        <span className="text-muted">{info.free_space} free</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="col-sm-6">
                     <div className="d-flex align-items-center gap-2">
-                      <FaMicrochip className="text-purple" style={{ fontSize: '13px' }} />
-                      <small className="fw-semibold">Load Avg</small>
+                      <FaTachometerAlt className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                      <span className="fw-semibold">Load:</span>
+                      <span className="text-muted">{info.loadavg.toFixed(2)}</span>
                     </div>
-                    <small className="text-muted">{info.loadavg.toFixed(2)}</small>
                   </div>
 
                   {info.ip_addresses && info.ip_addresses.length > 0 && (
                     <div className="col-sm-6">
                       <div className="d-flex align-items-center gap-2">
-                        <FaNetworkWired className="text-purple" style={{ fontSize: '13px' }} />
-                        <small className="fw-semibold">IP</small>
+                        <FaNetworkWired className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                        <span className="fw-semibold">IP:</span>
+                        <span className="text-muted text-truncate">
+                          {info.ip_addresses.map(ip => ip.replace(/^https?:\/\//, '')).join(', ')}
+                        </span>
                       </div>
-                      <small className="text-muted">
-                        {info.ip_addresses.map(ip => ip.replace(/^https?:\/\//, '')).join(', ')}
-                      </small>
                     </div>
                   )}
 
                   {info.mac_address && (
                     <div className="col-sm-6">
                       <div className="d-flex align-items-center gap-2">
-                        <FaNetworkWired className="text-purple" style={{ fontSize: '13px' }} />
-                        <small className="fw-semibold">MAC</small>
+                        <FaNetworkWired className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                        <span className="fw-semibold">MAC:</span>
+                        <span className="text-muted">{info.mac_address}</span>
                       </div>
-                      <small className="text-muted">{info.mac_address}</small>
                     </div>
                   )}
+
+                  {/* Row 4 (conditional): Throttle warnings */}
+                  {info.throttle_state != null && info.throttle_state !== 0 && (() => {
+                    const state = info.throttle_state!
+                    const currentBits = state & 0xF
+                    const pastBits = (state >> 16) & 0xF
+                    const warnings: React.ReactNode[] = []
+
+                    if (currentBits & 0x1) warnings.push(
+                      <span key="uv" className="badge bg-danger me-1">
+                        <FaBolt className="me-1" />{t('players.throttleUnderVoltage')}
+                      </span>
+                    )
+                    if (currentBits & 0x4) warnings.push(
+                      <span key="th" className="badge bg-danger me-1">
+                        <FaExclamationTriangle className="me-1" />{t('players.throttleThrottled')}
+                      </span>
+                    )
+                    if (currentBits & 0x2) warnings.push(
+                      <span key="fc" className="badge bg-danger me-1">{t('players.throttleFreqCap')}</span>
+                    )
+                    if (!currentBits && pastBits & 0x1) warnings.push(
+                      <span key="puv" className="badge bg-warning text-dark me-1">
+                        <FaBolt className="me-1" />{t('players.throttleUnderVoltage')} ({t('players.throttlePastIssue')})
+                      </span>
+                    )
+                    if (!currentBits && pastBits & 0x4) warnings.push(
+                      <span key="pth" className="badge bg-warning text-dark me-1">
+                        {t('players.throttleThrottled')} ({t('players.throttlePastIssue')})
+                      </span>
+                    )
+                    if (!currentBits && pastBits & 0x2) warnings.push(
+                      <span key="pfc" className="badge bg-warning text-dark me-1">
+                        {t('players.throttleFreqCap')} ({t('players.throttlePastIssue')})
+                      </span>
+                    )
+
+                    return warnings.length > 0 ? (
+                      <div className="col-12">
+                        <div>{warnings}</div>
+                      </div>
+                    ) : null
+                  })()}
                 </div>
               ) : (
                 <p className="text-muted mb-0">
@@ -1868,6 +1937,114 @@ const PlayerDetail: React.FC = () => {
                           </label>
                         </div>
                       ))}
+                    </div>
+
+                    {/* Display Power Schedule (CEC) */}
+                    <div className="border rounded px-3 py-2 mt-2">
+                      <div className="d-flex justify-content-between align-items-center mb-1">
+                        <div>
+                          <span className="fw-semibold" style={{ fontSize: '0.85rem' }}>
+                            {t('playerSettings.displaySchedule')}
+                          </span>
+                          <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                            {t('playerSettings.displayScheduleDesc')}
+                          </div>
+                        </div>
+                        <div className="form-check form-switch mb-0">
+                          <input
+                            className="form-check-input"
+                            type="checkbox"
+                            id="display-schedule-enabled"
+                            checked={displaySchedule.enabled}
+                            onChange={e => setDisplaySchedule({ ...displaySchedule, enabled: e.target.checked })}
+                          />
+                          <label className="form-check-label" htmlFor="display-schedule-enabled" style={{ fontSize: '0.8rem' }}>
+                            {t('playerSettings.scheduleEnabled')}
+                          </label>
+                        </div>
+                      </div>
+
+                      {displaySchedule.enabled && (
+                        <>
+                          {/* Quick-apply buttons */}
+                          <div className="d-flex gap-1 mb-2">
+                            {([
+                              ['all', 'applyToAll', ['1','2','3','4','5','6','7']],
+                              ['weekdays', 'applyWeekdays', ['1','2','3','4','5']],
+                              ['weekend', 'applyWeekend', ['6','7']],
+                            ] as [string, string, string[]][]).map(([key, labelKey, dayKeys]) => (
+                              <button
+                                key={key}
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary"
+                                style={{ fontSize: '0.72rem', padding: '1px 8px', borderRadius: '12px' }}
+                                onClick={() => {
+                                  const newDays = { ...displaySchedule.days }
+                                  dayKeys.forEach(dk => { newDays[dk] = { on: '08:00', off: '22:00' } })
+                                  setDisplaySchedule({ ...displaySchedule, days: newDays })
+                                }}
+                              >
+                                {t(`playerSettings.${labelKey}`)}
+                              </button>
+                            ))}
+                          </div>
+
+                          {/* 7 day rows */}
+                          {['1','2','3','4','5','6','7'].map(dk => {
+                            const dayCfg = displaySchedule.days[dk]
+                            const dayEnabled = dayCfg !== null
+                            const dayLabel = t(`schedule.days.${dk}`)
+                            return (
+                              <div key={dk} className="d-flex align-items-center gap-2 mb-1" style={{ fontSize: '0.82rem' }}>
+                                <div className="form-check form-switch mb-0" style={{ minWidth: '28px' }}>
+                                  <input
+                                    className="form-check-input"
+                                    type="checkbox"
+                                    checked={dayEnabled}
+                                    onChange={e => {
+                                      const newDays = { ...displaySchedule.days }
+                                      newDays[dk] = e.target.checked ? { on: '08:00', off: '22:00' } : null
+                                      setDisplaySchedule({ ...displaySchedule, days: newDays })
+                                    }}
+                                  />
+                                </div>
+                                <span className="fw-semibold" style={{ width: '24px' }}>{dayLabel}</span>
+                                {dayEnabled ? (
+                                  <>
+                                    <input
+                                      type="time"
+                                      className="form-control form-control-sm"
+                                      style={{ width: '110px', fontSize: '0.8rem' }}
+                                      value={dayCfg!.on}
+                                      onChange={e => {
+                                        const newDays = { ...displaySchedule.days }
+                                        newDays[dk] = { ...dayCfg!, on: e.target.value }
+                                        setDisplaySchedule({ ...displaySchedule, days: newDays })
+                                      }}
+                                    />
+                                    <span className="text-muted">—</span>
+                                    <input
+                                      type="time"
+                                      className="form-control form-control-sm"
+                                      style={{ width: '110px', fontSize: '0.8rem' }}
+                                      value={dayCfg!.off}
+                                      onChange={e => {
+                                        const newDays = { ...displaySchedule.days }
+                                        newDays[dk] = { ...dayCfg!, off: e.target.value }
+                                        setDisplaySchedule({ ...displaySchedule, days: newDays })
+                                      }}
+                                    />
+                                  </>
+                                ) : (
+                                  <span className="text-muted" style={{ fontSize: '0.78rem' }}>
+                                    {t('playerSettings.screenOffAllDay')}
+                                  </span>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </>
+                      )}
                     </div>
                   </>
                 )}

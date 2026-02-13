@@ -1,4 +1,4 @@
-import type { Player, Group, PlayerInfo, PlayerAsset, DeployTask, MediaFile, MediaFolder, PlaybackLogResponse, ScheduleSlot, ScheduleSlotItem, ScheduleStatus } from '@/types'
+import type { Player, Group, PlayerInfo, PlayerAsset, DeployTask, MediaFile, MediaFolder, PlaybackLogResponse, PlaybackStatsResponse, ScheduleSlot, ScheduleSlotItem, ScheduleStatus } from '@/types'
 
 const BASE_URL = '/api'
 
@@ -318,6 +318,23 @@ export const playbackLog = {
     const qs = searchParams.toString()
     return apiRequest<PlaybackLogResponse>('GET', `/playback-log/${qs ? '?' + qs : ''}`)
   },
+
+  stats(): Promise<PlaybackStatsResponse> {
+    return apiRequest<PlaybackStatsResponse>('GET', '/playback-stats/')
+  },
+}
+
+export async function pushLanguageToPlayers(language: string) {
+  try {
+    const allPlayers = await players.list()
+    await Promise.allSettled(
+      allPlayers.map((p) =>
+        players.saveSettings(p.id, { language }).catch(() => {}),
+      ),
+    )
+  } catch {
+    // fire-and-forget: offline players just skip
+  }
 }
 
 export const bulk = {

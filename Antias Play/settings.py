@@ -41,6 +41,8 @@ DEFAULTS = {
         'shuffle_playlist': False,
         'verify_ssl': True,
         'default_assets': False,
+        'display_power_schedule': '',
+        'language': 'en',
     },
 }
 CONFIGURABLE_SETTINGS = DEFAULTS['viewer'].copy()

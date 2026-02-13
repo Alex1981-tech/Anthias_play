@@ -95,7 +95,14 @@
     "saveSettings": "Save Settings",
     "saveSuccess": "Settings were successfully saved.",
     "saveError": "Failed to save settings",
-    "language": "Language"
+    "language": "Language",
+    "displaySchedule": "Display Schedule",
+    "displayScheduleDesc": "Control TV screen on/off via HDMI-CEC. Raspberry Pi stays running.",
+    "scheduleEnabled": "Enable schedule",
+    "screenOffAllDay": "Screen off all day",
+    "applyToAll": "Apply to all",
+    "applyWeekdays": "Weekdays",
+    "applyWeekend": "Weekend"
   },
   "backup": {
     "title": "Backup",
@@ -269,6 +276,9 @@
   },
   "languages": {
     "en": "English",
-    "uk": "Ukrainian"
+    "uk": "Ukrainian",
+    "fr": "Français",
+    "de": "Deutsch",
+    "pl": "Polski"
   }
 }

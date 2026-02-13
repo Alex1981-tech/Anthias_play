@@ -66,7 +66,7 @@ def _detect_hdmi_audio_device():
     Uses sysdefault:CARD=vc4hdmiN (not default:CARD=... which is broken).
     """
     import os
-    for port, card_name in [('card1-HDMI-A-1', 'vc4hdmi0'), ('card2-HDMI-A-2', 'vc4hdmi1')]:
+    for port, card_name in [('card1-HDMI-A-1', 'vc4hdmi0'), ('card1-HDMI-A-2', 'vc4hdmi1')]:
         status_path = f'/sys/class/drm/{port}/status'
         try:
             if os.path.exists(status_path):

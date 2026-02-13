@@ -1,8 +1,10 @@
 import hashlib
 import io
 import ipaddress
+import json
 import logging
 import struct
+import subprocess
 import time
 from datetime import timedelta
 from os import getenv, path, statvfs
@@ -207,6 +209,12 @@ class DeviceSettingsViewV2(APIView):
             logging.error(f'Failed to reload settings: {str(e)}')
             # Continue with existing settings if reload fails
 
+        schedule_raw = settings.get('display_power_schedule', '')
+        try:
+            display_schedule = json.loads(schedule_raw) if schedule_raw else None
+        except (json.JSONDecodeError, TypeError):
+            display_schedule = None
+
         return Response(
             {
                 'player_name': settings['player_name'],
@@ -228,6 +236,8 @@ class DeviceSettingsViewV2(APIView):
                     if settings['auth_backend'] == 'auth_basic'
                     else ''
                 ),
+                'display_power_schedule': display_schedule,
+                'language': settings.get('language', 'en'),
             }
         )
 
@@ -361,6 +371,19 @@ class DeviceSettingsViewV2(APIView):
                 settings['debug_logging'] = data['debug_logging']
             if 'resolution' in data:
                 settings['resolution'] = data['resolution']
+            if 'language' in data:
+                settings['language'] = data['language']
+
+            # Handle display_power_schedule from raw request data
+            # (may arrive as dict or JSON string)
+            if 'display_power_schedule' in request.data:
+                val = request.data['display_power_schedule']
+                if val is None or val == '':
+                    settings['display_power_schedule'] = ''
+                elif isinstance(val, dict):
+                    settings['display_power_schedule'] = json.dumps(val)
+                else:
+                    settings['display_power_schedule'] = str(val)
 
             settings.save()
             publisher = ZmqPublisher.get_instance()
@@ -427,6 +450,63 @@ class InfoViewV2(InfoViewMixin):
 
         return ip_addresses
 
+    def get_cpu_temp(self):
+        try:
+            temps = psutil.sensors_temperatures()
+            if 'cpu_thermal' in temps and temps['cpu_thermal']:
+                return round(temps['cpu_thermal'][0].current, 1)
+        except Exception:
+            pass
+        try:
+            with open('/sys/class/thermal/thermal_zone0/temp', 'r') as f:
+                return round(int(f.read().strip()) / 1000, 1)
+        except Exception:
+            return None
+
+    def get_cpu_usage(self):
+        try:
+            return psutil.cpu_percent(interval=None)
+        except Exception:
+            return 0.0
+
+    def get_cpu_freq(self):
+        try:
+            freq = psutil.cpu_freq()
+            if freq:
+                return {
+                    'current': int(freq.current),
+                    'max': int(freq.max) if freq.max else int(freq.current),
+                }
+        except Exception:
+            pass
+        return None
+
+    def get_throttle_state(self):
+        try:
+            result = subprocess.run(
+                ['vcgencmd', 'get_throttled'],
+                capture_output=True, text=True, timeout=5,
+            )
+            if result.returncode == 0:
+                # Output: throttled=0x50000
+                val = result.stdout.strip().split('=')[-1]
+                return int(val, 16)
+        except Exception:
+            pass
+        return None
+
+    def get_disk_usage(self):
+        try:
+            usage = psutil.disk_usage('/')
+            return {
+                'total_gb': round(usage.total / (1024 ** 3), 1),
+                'used_gb': round(usage.used / (1024 ** 3), 1),
+                'free_gb': round(usage.free / (1024 ** 3), 1),
+                'percent': usage.percent,
+            }
+        except Exception:
+            return None
+
     @extend_schema(
         summary='Get system information',
         responses={
@@ -464,6 +544,25 @@ class InfoViewV2(InfoViewMixin):
                     },
                     'mac_address': {'type': 'string'},
                     'host_user': {'type': 'string'},
+                    'cpu_temp': {'type': ['number', 'null']},
+                    'cpu_usage': {'type': 'number'},
+                    'cpu_freq': {
+                        'type': ['object', 'null'],
+                        'properties': {
+                            'current': {'type': 'integer'},
+                            'max': {'type': 'integer'},
+                        },
+                    },
+                    'throttle_state': {'type': ['integer', 'null']},
+                    'disk_usage': {
+                        'type': ['object', 'null'],
+                        'properties': {
+                            'total_gb': {'type': 'number'},
+                            'used_gb': {'type': 'number'},
+                            'free_gb': {'type': 'number'},
+                            'percent': {'type': 'number'},
+                        },
+                    },
                 },
             }
         },
@@ -491,6 +590,11 @@ class InfoViewV2(InfoViewMixin):
                 'ip_addresses': self.get_ip_addresses(),
                 'mac_address': get_node_mac_address(),
                 'host_user': getenv('HOST_USER'),
+                'cpu_temp': self.get_cpu_temp(),
+                'cpu_usage': self.get_cpu_usage(),
+                'cpu_freq': self.get_cpu_freq(),
+                'throttle_state': self.get_throttle_state(),
+                'disk_usage': self.get_disk_usage(),
             }
         )
 
@@ -746,3 +850,47 @@ class IntegrationsViewV2(APIView):
         serializer = self.serializer_class(data=data)
         serializer.is_valid(raise_exception=True)
         return Response(serializer.data)
+
+
+class ViewLogViewV2(APIView):
+    """GET /api/v2/viewlog — playback history from viewlog.db."""
+
+    @authorized
+    def get(self, request):
+        import sqlite3
+
+        db_path = path.join(
+            path.expanduser('~'), '.screenly', 'viewlog.db'
+        )
+        if not path.exists(db_path):
+            return Response([])
+
+        since = request.query_params.get('since')
+
+        try:
+            conn = sqlite3.connect(db_path, timeout=3)
+            if since:
+                rows = conn.execute(
+                    'SELECT asset_id, asset_name, mimetype, started_at '
+                    'FROM viewlog WHERE started_at > ? ORDER BY id ASC',
+                    (since,)
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    'SELECT asset_id, asset_name, mimetype, started_at '
+                    'FROM viewlog ORDER BY id ASC'
+                ).fetchall()
+            conn.close()
+        except Exception:
+            return Response([])
+
+        entries = [
+            {
+                'asset_id': r[0],
+                'asset_name': r[1],
+                'mimetype': r[2],
+                'started_at': r[3],
+            }
+            for r in rows
+        ]
+        return Response(entries)

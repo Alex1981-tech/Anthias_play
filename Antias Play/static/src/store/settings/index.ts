@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
-import { SettingsData, SystemOperationParams, RootState } from '@/types'
+import { SettingsData, SystemOperationParams, RootState, DisplayPowerSchedule } from '@/types'
+import i18n from '@/i18n'
 
 type SettingsState = RootState['settings']['settings']
 
@@ -22,6 +23,16 @@ export const fetchSettings = createAsyncThunk(
       }
 
       const data = await response.json()
+      const defaultSchedule = {
+        enabled: false,
+        days: {
+          '1': { on: '08:00', off: '22:00' }, '2': { on: '08:00', off: '22:00' },
+          '3': { on: '08:00', off: '22:00' }, '4': { on: '08:00', off: '22:00' },
+          '5': { on: '08:00', off: '22:00' }, '6': null as { on: string; off: string } | null,
+          '7': null as { on: string; off: string } | null,
+        },
+      }
+      const dps = data.display_power_schedule
       return {
         playerName: data.player_name || '',
         defaultDuration: data.default_duration || 0,
@@ -36,6 +47,10 @@ export const fetchSettings = createAsyncThunk(
         shufflePlaylist: data.shuffle_playlist || false,
         use24HourClock: data.use_24_hour_clock || false,
         debugLogging: data.debug_logging || false,
+        displayPowerSchedule: dps && typeof dps === 'object'
+          ? { enabled: !!dps.enabled, days: dps.days || defaultSchedule.days }
+          : defaultSchedule,
+        language: data.language || 'en',
       }
     } catch (error) {
       return rejectWithValue((error as Error).message)
@@ -78,6 +93,8 @@ export const updateSettings = createAsyncThunk(
           shuffle_playlist: settings.shufflePlaylist,
           use_24_hour_clock: settings.use24HourClock,
           debug_logging: settings.debugLogging,
+          display_power_schedule: settings.displayPowerSchedule,
+          language: settings.language,
         }),
       })
 
@@ -179,6 +196,15 @@ const initialState = {
     shufflePlaylist: false,
     use24HourClock: false,
     debugLogging: false,
+    language: 'en',
+    displayPowerSchedule: {
+      enabled: false,
+      days: {
+        '1': { on: '08:00', off: '22:00' }, '2': { on: '08:00', off: '22:00' },
+        '3': { on: '08:00', off: '22:00' }, '4': { on: '08:00', off: '22:00' },
+        '5': { on: '08:00', off: '22:00' }, '6': null, '7': null,
+      },
+    } as DisplayPowerSchedule,
   },
   deviceModel: '',
   prevAuthBackend: '',
@@ -229,6 +255,9 @@ const settingsSlice = createSlice({
         state.prevAuthBackend = action.payload.authBackend
         state.hasSavedBasicAuth = action.payload.authBackend === 'auth_basic'
         state.isLoading = false
+        if (action.payload.language) {
+          i18n.changeLanguage(action.payload.language)
+        }
       })
       .addCase(fetchSettings.rejected, (state, action) => {
         state.isLoading = false

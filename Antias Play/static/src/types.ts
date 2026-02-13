@@ -197,6 +197,8 @@ export interface RootState {
       shufflePlaylist: boolean
       use24HourClock: boolean
       debugLogging: boolean
+      displayPowerSchedule: DisplayPowerSchedule
+      language: string
     }
     deviceModel: string
     prevAuthBackend: string
@@ -240,6 +242,11 @@ export interface AssetRowProps {
 }
 
 // Settings-related types
+export interface DisplayPowerSchedule {
+  enabled: boolean
+  days: Record<string, { on: string; off: string } | null>
+}
+
 export interface SettingsData {
   playerName: string
   defaultDuration: number
@@ -257,6 +264,8 @@ export interface SettingsData {
   shufflePlaylist: boolean
   use24HourClock: boolean
   debugLogging: boolean
+  displayPowerSchedule: DisplayPowerSchedule
+  language: string
 }
 
 export interface SystemOperationParams {

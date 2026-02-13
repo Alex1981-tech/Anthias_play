@@ -33,6 +33,23 @@ def get_display_power():
     return tv_status
 
 
+def set_display_power(on):
+    """
+    Turns the TV on or off using CEC.
+    Returns True on success, False on failure.
+    """
+    try:
+        cec.init()
+        tv = cec.Device(cec.CECDEVICE_TV)
+        if on:
+            tv.power_on()
+        else:
+            tv.standby()
+        return True
+    except Exception:
+        return False
+
+
 def get_uptime():
     with open('/proc/uptime', 'r') as f:
         uptime_seconds = float(f.readline().split()[0])

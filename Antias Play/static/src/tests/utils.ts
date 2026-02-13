@@ -155,6 +155,15 @@ export function getInitialState(): RootState {
         shufflePlaylist: false,
         use24HourClock: false,
         debugLogging: false,
+        displayPowerSchedule: {
+          enabled: false,
+          days: {
+            '1': { on: '08:00', off: '22:00' }, '2': { on: '08:00', off: '22:00' },
+            '3': { on: '08:00', off: '22:00' }, '4': { on: '08:00', off: '22:00' },
+            '5': { on: '08:00', off: '22:00' }, '6': null, '7': null,
+          },
+        },
+        language: 'en',
       },
       deviceModel: '',
       prevAuthBackend: '',

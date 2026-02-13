@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FaCog, FaCopy, FaCheck, FaSave } from 'react-icons/fa'
 import Swal from 'sweetalert2'
+import { pushLanguageToPlayers } from '@/services/api'
 
 const Settings: React.FC = () => {
   const { t, i18n } = useTranslation()
@@ -27,6 +28,7 @@ const Settings: React.FC = () => {
     if (language !== i18n.language) {
       i18n.changeLanguage(language)
       document.cookie = `django_language=${language};path=/;max-age=31536000`
+      pushLanguageToPlayers(language)
     }
 
     Swal.fire({

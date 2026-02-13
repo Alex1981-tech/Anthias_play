@@ -14,6 +14,17 @@ from django.core.files import File
 
 logger = logging.getLogger(__name__)
 
+IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp')
+
+
+def _is_image_url(url):
+    """Check if a URL points to an image based on file extension."""
+    try:
+        path = urlparse(url).path.lower()
+        return any(path.endswith(ext) for ext in IMAGE_EXTENSIONS)
+    except Exception:
+        return False
+
 
 def _is_safe_url(url):
     """Check that a URL is safe to fetch (no SSRF into private networks)."""
@@ -56,6 +67,13 @@ def fetch_og_image_task(self, media_file_id, url):
     except MediaFile.DoesNotExist:
         return
 
+    # If URL itself is a direct image link, use it as thumbnail
+    if _is_image_url(url):
+        media_file.thumbnail_url = url
+        media_file.save(update_fields=['thumbnail_url'])
+        logger.info('Direct image URL used as thumbnail for %s: %s', media_file_id, url)
+        return
+
     thumbnail_url = _fetch_og_image(url)
     if thumbnail_url:
         media_file.thumbnail_url = thumbnail_url
@@ -68,6 +86,17 @@ def _fetch_og_image(url):
     if not _is_safe_url(url):
         logger.warning('Blocked SSRF attempt for og:image fetch: %s', url)
         return None
+    try:
+        # HEAD request first to check Content-Type
+        head_req = urllib.request.Request(url, method='HEAD', headers={
+            'User-Agent': 'Mozilla/5.0 (compatible; AnthiasBot/1.0)',
+        })
+        with urllib.request.urlopen(head_req, timeout=5) as head_resp:
+            content_type = head_resp.headers.get('Content-Type', '')
+            if content_type.startswith('image/'):
+                return url
+    except Exception:
+        logger.debug('HEAD request failed for %s, falling back to GET', url)
     try:
         req = urllib.request.Request(url, headers={
             'User-Agent': 'Mozilla/5.0 (compatible; AnthiasBot/1.0)',

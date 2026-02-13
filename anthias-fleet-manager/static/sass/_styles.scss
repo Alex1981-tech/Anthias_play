@@ -43,6 +43,13 @@ body {
   display: flex;
   align-items: center;
 
+  > .container-fluid {
+    max-width: $content-max-width;
+    margin: 0 auto;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+
   .navbar-brand {
     display: flex;
     align-items: center;
@@ -118,9 +125,18 @@ body {
   background-color: $anthias-purple-1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 1.5rem;
+  justify-content: center;
+  padding: 0;
   box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.2);
+
+  .footer-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    max-width: $content-max-width;
+    padding: 0 1.5rem;
+  }
 
   .footer-text {
     color: rgba($white, 0.6);

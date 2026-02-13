@@ -212,6 +212,33 @@ def view_video(uri, duration):
     media_player.stop()
 
 
+def _log_playback(asset):
+    """Write a viewlog entry to viewlog.db (read by phone-home and screenshot API)."""
+    try:
+        import sqlite3
+        from datetime import datetime, timezone as tz
+        db_path = path.join(path.expanduser('~'), '.screenly', 'viewlog.db')
+        conn = sqlite3.connect(db_path, timeout=5)
+        conn.execute(
+            'CREATE TABLE IF NOT EXISTS viewlog '
+            '(id INTEGER PRIMARY KEY AUTOINCREMENT, asset_id TEXT, asset_name TEXT, '
+            'mimetype TEXT, started_at TEXT)'
+        )
+        conn.execute(
+            'INSERT INTO viewlog (asset_id, asset_name, mimetype, started_at) VALUES (?, ?, ?, ?)',
+            (
+                asset.get('asset_id', ''),
+                asset.get('name', ''),
+                asset.get('mimetype', ''),
+                datetime.now(tz.utc).isoformat(),
+            ),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        logging.debug('Failed to write viewlog: %s', e)
+
+
 def load_settings():
     """
     Load settings and set the log level.
@@ -227,9 +254,9 @@ def asset_loop(scheduler):
 
     if asset is None:
         logging.info(
-            'Playlist is empty. Sleeping for %s seconds', EMPTY_PL_DELAY
+            'Playlist is empty. Showing splash with IP address.'
         )
-        view_image(STANDBY_SCREEN)
+        view_webpage(SPLASH_PAGE_URL)
         skip_event = get_skip_event()
         skip_event.clear()
         if skip_event.wait(timeout=EMPTY_PL_DELAY):
@@ -248,6 +275,7 @@ def asset_loop(scheduler):
         logging.info('Showing asset %s (%s)', name, mime)
         logging.debug('Asset URI %s', uri)
         watchdog()
+        _log_playback(asset)
 
         if 'image' in mime:
             view_image(uri)

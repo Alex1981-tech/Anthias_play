@@ -1,4 +1,5 @@
 import logging
+import threading
 from datetime import timedelta
 from os import path
 from random import shuffle
@@ -257,6 +258,7 @@ class Scheduler(object):
         self.no_loop_done = False
         self._active_slot_id = None
         self._completed_event_id = None
+        self._deadline_timer = None
         self.update_playlist()
 
     def get_next_asset(self):
@@ -336,8 +338,40 @@ class Scheduler(object):
         elif self.deadline and self.deadline <= time_cur:
             self.update_playlist()
 
+    def _start_deadline_timer(self):
+        """Start a timer that fires skip_event when the deadline arrives."""
+        self._cancel_deadline_timer()
+        if not self.deadline:
+            return
+        now = timezone.now()
+        delay = (self.deadline - now).total_seconds()
+        if delay <= 0:
+            return
+        logging.info(
+            'Deadline timer started: %.1fs until %s', delay, self.deadline,
+        )
+        t = threading.Timer(delay, self._on_deadline)
+        t.daemon = True
+        t.start()
+        self._deadline_timer = t
+
+    def _on_deadline(self):
+        """Called when the deadline timer fires — interrupt current asset."""
+        logging.info(
+            'Deadline reached, interrupting current asset for schedule change',
+        )
+        from viewer.playback import skip_event
+        skip_event.set()
+
+    def _cancel_deadline_timer(self):
+        """Cancel the deadline timer if it is active."""
+        if self._deadline_timer is not None:
+            self._deadline_timer.cancel()
+            self._deadline_timer = None
+
     def update_playlist(self, from_event_done=False):
         logging.debug('update_playlist (from_event_done=%s)', from_event_done)
+        self._cancel_deadline_timer()
         self.last_update_db_mtime = self.get_db_mtime()
 
         # When resuming after a completed event, skip that event so it
@@ -352,7 +386,8 @@ class Scheduler(object):
         if (new_assets == self.assets
                 and new_deadline == self.deadline
                 and new_no_loop == self.no_loop):
-            # Nothing changed.
+            # Nothing changed — re-arm the timer we just cancelled.
+            self._start_deadline_timer()
             return
 
         self.assets, self.deadline = new_assets, new_deadline
@@ -374,6 +409,7 @@ class Scheduler(object):
             self.no_loop,
             new_slot_id,
         )
+        self._start_deadline_timer()
 
     def get_db_mtime(self):
         # get database file last modification time
