@@ -53,7 +53,10 @@
     "throttleUnderVoltage": "Sous-tension !",
     "throttleThrottled": "Limité",
     "throttleFreqCap": "Fréquence limitée",
-    "throttlePastIssue": "détecté"
+    "throttlePastIssue": "détecté",
+    "liveView": "En direct",
+    "liveViewStop": "Capture",
+    "liveBadge": "LIVE"
   },
   "groups": {
     "title": "Groupes",
@@ -183,7 +186,11 @@
     "confirmDeleteFolder": "Supprimer le dossier ? Les fichiers resteront dans la bibliothèque.",
     "totalPlayTime": "Durée totale de lecture",
     "viewGrid": "Grille",
-    "viewList": "Liste"
+    "viewList": "Liste",
+    "tabCctv": "CCTV",
+    "addCctv": "Flux CCTV",
+    "cctvBadge": "CCTV",
+    "filterCctv": "CCTV"
   },
   "assets": {
     "activeAssets": "Contenus actifs",
@@ -404,7 +411,15 @@
       "darkLightTheme": "Thème sombre/clair",
       "multiLanguage": "Support multilingue (EN, UK, FR, DE, PL)",
       "securityHardening": "Renforcement de la sécurité (10 corrections)",
-      "autoDeployUpdate": "Déploiement automatique via GHCR + Watchtower avec interface de gestion des mises à jour"
+      "autoDeployUpdate": "Déploiement automatique via GHCR + Watchtower avec interface de gestion des mises à jour",
+      "cctvStreams": "Flux CCTV — gestion des caméras de surveillance avec modes mosaïque et rotation",
+      "historyFilters": "Filtres de date/heure et de nom de contenu sur la page d'historique",
+      "cctvContentIntegration": "Flux CCTV intégrés dans la page Contenu avec démarrage automatique depuis le planning du lecteur",
+      "updateReliability": "Fiabilité de la mise à jour automatique améliorée — le déclenchement ne échoue plus lors du redémarrage des conteneurs",
+      "cctvStreamFixes": "Corrections CCTV : démarrage automatique du flux à l'ouverture, ping keepalive, bouton d'édition en vue liste, taille modale stable",
+      "reliableUpdates": "Système de mise à jour fiable — remplacement de Watchtower par un updater basé sur docker compose, correction du cache de version obsolète",
+      "cctvLiveView": "Flux CCTV en direct sur la page du lecteur — snapshot auto-actualisé avec badge LIVE et keepalive",
+      "cctvPolish": "Flux CCTV : aperçu en direct dans la bibliothèque, redémarrage automatique lors de la modification, miniatures snapshot, déploiement avec URL complète"
     }
   },
   "updates": {
@@ -423,6 +438,41 @@
     "updateFailed": "Échec du lancement de la mise à jour. Vérifiez le service Watchtower.",
     "autoUpdate": "Mise à jour automatique",
     "autoUpdateDesc": "Vérifier et appliquer automatiquement les mises à jour via Watchtower."
+  },
+  "cctv": {
+    "title": "Flux CCTV",
+    "subtitle": "Gérer les caméras de surveillance et les flux vidéo.",
+    "addConfig": "Ajouter une configuration",
+    "editConfig": "Modifier la configuration",
+    "deleteConfig": "Supprimer la configuration",
+    "cameras": "Caméras",
+    "addCamera": "Ajouter une caméra",
+    "cameraName": "Nom de la caméra",
+    "cameraNamePlaceholder": "ex. Entrée, Parking",
+    "cameraUrl": "URL RTSP",
+    "cameraUrlPlaceholder": "rtsp://user:pass@192.168.1.100:554/stream1",
+    "displayMode": "Mode d'affichage",
+    "mosaic": "Mosaïque",
+    "rotation": "Rotation",
+    "rotationInterval": "Intervalle de rotation",
+    "rotationIntervalSec": "sec",
+    "resolution": "Résolution",
+    "fps": "FPS",
+    "start": "Démarrer",
+    "stop": "Arrêter",
+    "running": "En cours",
+    "stopped": "Arrêté",
+    "copyUrl": "Copier l'URL",
+    "urlCopied": "URL copiée dans le presse-papiers",
+    "confirmDelete": "Supprimer cette configuration CCTV ? Le flux sera arrêté.",
+    "streamStarted": "Flux démarré",
+    "streamStopped": "Flux arrêté",
+    "streamFailed": "Échec du démarrage du flux",
+    "noConfigs": "Aucune configuration CCTV",
+    "noConfigsDesc": "Ajoutez une configuration pour diffuser les caméras de surveillance.",
+    "noCameras": "Ajoutez au moins une caméra",
+    "configName": "Nom de la configuration",
+    "configNamePlaceholder": "ex. Caméras du bureau"
   },
   "footer": {
     "copyright": "Anthias Fleet Manager"

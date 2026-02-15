@@ -53,7 +53,10 @@
     "throttleUnderVoltage": "Unterspannung!",
     "throttleThrottled": "Gedrosselt",
     "throttleFreqCap": "Frequenz begrenzt",
-    "throttlePastIssue": "wurde erkannt"
+    "throttlePastIssue": "wurde erkannt",
+    "liveView": "Live-Ansicht",
+    "liveViewStop": "Screenshot",
+    "liveBadge": "LIVE"
   },
   "groups": {
     "title": "Gruppen",
@@ -183,7 +186,11 @@
     "confirmDeleteFolder": "Ordner löschen? Dateien bleiben in der Bibliothek.",
     "totalPlayTime": "Gesamte Wiedergabezeit",
     "viewGrid": "Raster",
-    "viewList": "Liste"
+    "viewList": "Liste",
+    "tabCctv": "CCTV",
+    "addCctv": "CCTV-Stream",
+    "cctvBadge": "CCTV",
+    "filterCctv": "CCTV"
   },
   "assets": {
     "activeAssets": "Aktive Assets",
@@ -404,7 +411,15 @@
       "darkLightTheme": "Unterstützung für dunkles/helles Design",
       "multiLanguage": "Mehrsprachige Unterstützung (EN, UK, FR, DE, PL)",
       "securityHardening": "Sicherheitshärtung (10 Korrekturen)",
-      "autoDeployUpdate": "Auto-Deploy über GHCR + Watchtower mit Update-Verwaltungsoberfläche"
+      "autoDeployUpdate": "Auto-Deploy über GHCR + Watchtower mit Update-Verwaltungsoberfläche",
+      "cctvStreams": "CCTV-Streams — Überwachungskamera-Verwaltung mit Mosaik- und Rotationsanzeige",
+      "historyFilters": "Datums-/Uhrzeit- und Inhaltsfilter auf der Verlaufsseite",
+      "cctvContentIntegration": "CCTV-Streams in die Inhaltsseite integriert mit automatischem Start aus dem Player-Zeitplan",
+      "updateReliability": "Verbesserte Zuverlässigkeit der automatischen Aktualisierung — Update-Auslösung schlägt nicht mehr fehl, wenn Container neu gestartet werden",
+      "cctvStreamFixes": "CCTV-Korrekturen: automatischer Stream-Start beim Öffnen, Keepalive-Ping, Bearbeiten-Schaltfläche in Listenansicht, stabile Modalgröße",
+      "reliableUpdates": "Zuverlässiges Update-System — Watchtower durch docker compose-basierten Updater ersetzt, veralteten Versions-Cache nach Update behoben",
+      "cctvLiveView": "Live-CCTV-Stream auf der Player-Detailseite — automatisch aktualisierter Snapshot mit LIVE-Badge und Keepalive",
+      "cctvPolish": "CCTV-Streams: Live-Vorschau in der Inhaltsbibliothek, automatischer Neustart bei Konfigurationsänderung, Snapshot-Miniaturbilder, Player-Deploy mit vollständiger URL"
     }
   },
   "updates": {
@@ -423,6 +438,41 @@
     "updateFailed": "Update konnte nicht ausgelöst werden. Überprüfen Sie den Watchtower-Dienst.",
     "autoUpdate": "Auto-Update",
     "autoUpdateDesc": "Updates automatisch über Watchtower prüfen und anwenden."
+  },
+  "cctv": {
+    "title": "CCTV Streams",
+    "subtitle": "Überwachungskameras und Videostreams verwalten.",
+    "addConfig": "Konfiguration hinzufügen",
+    "editConfig": "Konfiguration bearbeiten",
+    "deleteConfig": "Konfiguration löschen",
+    "cameras": "Kameras",
+    "addCamera": "Kamera hinzufügen",
+    "cameraName": "Kameraname",
+    "cameraNamePlaceholder": "z.B. Eingang, Parkplatz",
+    "cameraUrl": "RTSP URL",
+    "cameraUrlPlaceholder": "rtsp://user:pass@192.168.1.100:554/stream1",
+    "displayMode": "Anzeigemodus",
+    "mosaic": "Mosaik",
+    "rotation": "Rotation",
+    "rotationInterval": "Rotationsintervall",
+    "rotationIntervalSec": "Sek",
+    "resolution": "Auflösung",
+    "fps": "FPS",
+    "start": "Starten",
+    "stop": "Stoppen",
+    "running": "Läuft",
+    "stopped": "Gestoppt",
+    "copyUrl": "URL kopieren",
+    "urlCopied": "URL in Zwischenablage kopiert",
+    "confirmDelete": "Diese CCTV-Konfiguration löschen? Der Stream wird gestoppt.",
+    "streamStarted": "Stream gestartet",
+    "streamStopped": "Stream gestoppt",
+    "streamFailed": "Stream konnte nicht gestartet werden",
+    "noConfigs": "Keine CCTV-Konfigurationen",
+    "noConfigsDesc": "Fügen Sie eine Konfiguration hinzu um Überwachungskameras zu streamen.",
+    "noCameras": "Mindestens eine Kamera hinzufügen",
+    "configName": "Konfigurationsname",
+    "configNamePlaceholder": "z.B. Büro-Kameras"
   },
   "footer": {
     "copyright": "Anthias Fleet Manager"
