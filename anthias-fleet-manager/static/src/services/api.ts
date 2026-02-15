@@ -308,11 +308,12 @@ export const deploy = {
 }
 
 export const playbackLog = {
-  list(params: { player?: string; date_from?: string; date_to?: string; page?: number; page_size?: number } = {}): Promise<PlaybackLogResponse> {
+  list(params: { player?: string; date_from?: string; date_to?: string; content?: string; page?: number; page_size?: number } = {}): Promise<PlaybackLogResponse> {
     const searchParams = new URLSearchParams()
     if (params.player) searchParams.set('player', params.player)
     if (params.date_from) searchParams.set('date_from', params.date_from)
     if (params.date_to) searchParams.set('date_to', params.date_to)
+    if (params.content) searchParams.set('content', params.content)
     if (params.page) searchParams.set('page', String(params.page))
     if (params.page_size) searchParams.set('page_size', String(params.page_size))
     const qs = searchParams.toString()
@@ -344,5 +345,35 @@ export const bulk = {
 
   shutdown(playerIds: string[]): Promise<{ success: boolean }> {
     return apiRequest('POST', '/bulk/shutdown/', { player_ids: playerIds })
+  },
+}
+
+export const system = {
+  getVersion(): Promise<{ version: string; build_date: string }> {
+    return apiRequest('GET', '/system/version/')
+  },
+
+  checkForUpdate(force?: boolean): Promise<{
+    current_version: string
+    latest_version: string | null
+    update_available: boolean
+    release_url?: string
+    published_at?: string
+    error?: string
+  }> {
+    const qs = force ? '?force=1' : ''
+    return apiRequest('GET', `/system/update-check/${qs}`)
+  },
+
+  triggerUpdate(): Promise<{ success: boolean; message: string }> {
+    return apiRequest('POST', '/system/update/')
+  },
+
+  getSettings(): Promise<{ auto_update: boolean }> {
+    return apiRequest('GET', '/system/settings/')
+  },
+
+  updateSettings(data: { auto_update: boolean }): Promise<{ auto_update: boolean }> {
+    return apiRequest('PATCH', '/system/settings/', data)
   },
 }

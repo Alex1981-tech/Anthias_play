@@ -85,6 +85,7 @@
     "type": "Type",
     "started": "Started",
     "stopped": "Stopped",
+    "filterByContent": "Content",
     "prev": "Previous",
     "next": "Next",
     "page": "Page"
@@ -388,6 +389,41 @@
     "search": "Search...",
     "noResults": "No results found",
     "all": "All"
+  },
+  "changelog": {
+    "title": "Changelog",
+    "subtitle": "Version history and release notes.",
+    "changes": {
+      "initialRelease": "Initial release",
+      "dashboard": "Dashboard with player monitoring",
+      "contentLibrary": "Content library with folders and type filters",
+      "deployContent": "Deploy content to players",
+      "playbackHistory": "Playback history with datetime and content filters",
+      "scheduleManagement": "Schedule management with timeline visualization",
+      "playerScreenshots": "Player screenshots with video frame capture",
+      "autoRegistration": "Auto-registration via phone-home",
+      "darkLightTheme": "Dark/light theme support",
+      "multiLanguage": "Multi-language support (EN, UK, FR, DE, PL)",
+      "securityHardening": "Security hardening (10 fixes)",
+      "autoDeployUpdate": "Auto-deploy via GHCR + Watchtower with update management UI"
+    }
+  },
+  "updates": {
+    "title": "Updates",
+    "currentVersion": "Current version",
+    "buildDate": "Build date",
+    "newVersion": "New version available",
+    "releaseNotes": "Release notes",
+    "checkNow": "Check now",
+    "updateNow": "Update now",
+    "upToDate": "You are running the latest version",
+    "checkFailed": "Failed to check for updates",
+    "confirmUpdate": "Update Fleet Manager?",
+    "confirmUpdateDesc": "The application will be updated and containers will restart. This may take a few minutes.",
+    "updateTriggered": "Update triggered. Containers will restart shortly.",
+    "updateFailed": "Failed to trigger update. Check Watchtower service.",
+    "autoUpdate": "Auto-update",
+    "autoUpdateDesc": "Automatically check and apply updates via Watchtower."
   },
   "footer": {
     "copyright": "Anthias Fleet Manager"

@@ -85,6 +85,7 @@
     "type": "Тип",
     "started": "Запущено",
     "stopped": "Зупинено",
+    "filterByContent": "Контент",
     "prev": "Назад",
     "next": "Далі",
     "page": "Сторінка"
@@ -388,6 +389,41 @@
     "search": "Пошук...",
     "noResults": "Нічого не знайдено",
     "all": "Всі"
+  },
+  "changelog": {
+    "title": "Журнал змін",
+    "subtitle": "Історія версій та нотатки до релізів.",
+    "changes": {
+      "initialRelease": "Початковий реліз",
+      "dashboard": "Панель керування з моніторингом плеєрів",
+      "contentLibrary": "Бібліотека контенту з папками та фільтрами за типом",
+      "deployContent": "Розгортання контенту на плеєри",
+      "playbackHistory": "Історія відтворення з фільтрами за датою та контентом",
+      "scheduleManagement": "Управління розкладом з візуалізацією на таймлайні",
+      "playerScreenshots": "Скриншоти плеєрів з захопленням кадрів відео",
+      "autoRegistration": "Авто-реєстрація через phone-home",
+      "darkLightTheme": "Підтримка темної/світлої теми",
+      "multiLanguage": "Мультимовна підтримка (EN, UK, FR, DE, PL)",
+      "securityHardening": "Підвищення безпеки (10 виправлень)",
+      "autoDeployUpdate": "Авто-деплой через GHCR + Watchtower з інтерфейсом керування оновленнями"
+    }
+  },
+  "updates": {
+    "title": "Оновлення",
+    "currentVersion": "Поточна версія",
+    "buildDate": "Дата збірки",
+    "newVersion": "Доступна нова версія",
+    "releaseNotes": "Примітки до випуску",
+    "checkNow": "Перевірити",
+    "updateNow": "Оновити зараз",
+    "upToDate": "Встановлено останню версію",
+    "checkFailed": "Не вдалося перевірити оновлення",
+    "confirmUpdate": "Оновити Fleet Manager?",
+    "confirmUpdateDesc": "Додаток буде оновлено і контейнери перезапустяться. Це може зайняти кілька хвилин.",
+    "updateTriggered": "Оновлення запущено. Контейнери незабаром перезапустяться.",
+    "updateFailed": "Не вдалося запустити оновлення. Перевірте сервіс Watchtower.",
+    "autoUpdate": "Авто-оновлення",
+    "autoUpdateDesc": "Автоматично перевіряти та застосовувати оновлення через Watchtower."
   },
   "footer": {
     "copyright": "Anthias Fleet Manager"

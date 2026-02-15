@@ -88,6 +88,20 @@ body {
     }
   }
 
+  .fm-version-badge {
+    font-size: 0.7rem;
+    color: rgba($white, 0.5);
+    text-decoration: none;
+    font-weight: $font-weight-medium;
+    margin-right: 1rem;
+    transition: $transition-fast;
+    white-space: nowrap;
+
+    &:hover {
+      color: $anthias-yellow-3;
+    }
+  }
+
   .navbar-actions {
     display: flex;
     align-items: center;
@@ -940,9 +954,15 @@ body {
     height: 65px;
 
     .navbar-brand {
+      margin-right: 0.5rem;
+
       img {
         height: 36px;
       }
+    }
+
+    .fm-version-badge {
+      margin-right: 0.5rem;
     }
   }
 
@@ -1769,4 +1789,30 @@ body {
       border-color: rgba(255, 255, 255, 0.3);
     }
   }
+}
+
+// Update indicator dot
+.fm-update-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #28a745;
+  margin-left: 6px;
+  vertical-align: middle;
+  animation: fm-pulse 2s ease-in-out infinite;
+}
+
+@keyframes fm-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.3); }
+}
+
+.fa-spin {
+  animation: fa-spin 1s linear infinite;
+}
+
+@keyframes fa-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
