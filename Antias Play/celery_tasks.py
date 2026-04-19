@@ -107,10 +107,19 @@ def shutdown_anthias():
 @celery.task(time_limit=30)
 def enforce_display_schedule():
     """
-    Reads display_power_schedule from settings and sends CEC
-    power_on/standby commands when the desired state changes.
+    Monitors TV power state and enforces display schedule.
+
+    During scheduled ON hours:
+      1. Check CEC status — if TV is off, send CEC wake (idempotent, safe every 60s)
+      2. If CEC unavailable (cold boot, PoE etc.) — send IR power ONCE
+         (IR is a toggle, so we use Redis flag 'ir_wake_sent' to prevent repeated sends)
+      3. When CEC becomes available again, clear the IR flag
+
+    During scheduled OFF hours:
+      - Send CEC standby (if available)
     """
     from settings import settings as app_settings
+    import requests
 
     try:
         app_settings.load()
@@ -128,7 +137,6 @@ def enforce_display_schedule():
         day_cfg = days.get(day_key)
 
         if day_cfg is None:
-            # null = screen off all day
             desired_on = False
         else:
             on_time = day_cfg.get('on', '00:00')
@@ -136,28 +144,82 @@ def enforce_display_schedule():
             current_time = now.strftime('%H:%M')
 
             if on_time <= off_time:
-                # Normal: e.g. 08:00 - 22:00
                 desired_on = on_time <= current_time < off_time
             else:
-                # Overnight: e.g. 22:00 - 06:00
                 desired_on = current_time >= on_time or current_time < off_time
 
-        # Check if state changed since last enforcement
-        desired_str = '1' if desired_on else '0'
-        last_desired = r.get('display_schedule_desired')
-        if last_desired is not None:
-            last_desired = last_desired.decode() if isinstance(last_desired, bytes) else str(last_desired)
-        if last_desired == desired_str:
-            return  # No change needed
-
-        result = diagnostics.set_display_power(desired_on)
-        if result:
-            r.set('display_schedule_desired', desired_str, ex=120)
-            logging.info(
-                'Display schedule: turned %s (day=%s, time=%s)',
-                'ON' if desired_on else 'OFF', day_key, now.strftime('%H:%M')
+        # Get CEC status (don't send commands yet — just check)
+        cec_available = False
+        tv_on = False
+        try:
+            resp = requests.get(
+                'http://anthias-server:8080/api/v2/cec/status',
+                timeout=10,
             )
+            if resp.status_code == 200:
+                data = resp.json()
+                cec_available = data.get('cec_available', False)
+                tv_on = data.get('tv_on', False)
+        except Exception as e:
+            logging.warning('Display schedule: CEC status check failed: %s', e)
+
+        # If CEC became available, clear the IR flag (CEC can take over now)
+        if cec_available:
+            if r.get('ir_wake_sent'):
+                r.delete('ir_wake_sent')
+                logging.info('Display schedule: CEC available again, cleared IR flag')
+
+        if desired_on:
+            # --- TV should be ON ---
+            if cec_available:
+                if not tv_on:
+                    # TV is off — wake via CEC (idempotent, safe every 60s)
+                    try:
+                        resp = requests.post(
+                            'http://anthias-server:8080/api/v2/cec/wake',
+                            timeout=15,
+                        )
+                        logging.info('Display schedule: CEC wake sent (tv was off)')
+                    except Exception as e:
+                        logging.warning('Display schedule: CEC wake failed: %s', e)
+            else:
+                # CEC unavailable — cold boot scenario, try IR ONCE
+                ir_already_sent = r.get('ir_wake_sent')
+                if not ir_already_sent:
+                    ir_enabled = app_settings.get('ir_enabled', False)
+                    ir_protocol = app_settings.get('ir_protocol', '')
+                    ir_scancode = app_settings.get('ir_power_scancode', '')
+                    if ir_enabled and ir_protocol and ir_scancode:
+                        try:
+                            resp = requests.post(
+                                'http://anthias-server:8080/api/v2/ir/test',
+                                json={'protocol': ir_protocol, 'scancode': ir_scancode},
+                                timeout=10,
+                            )
+                            if resp.status_code == 200 and resp.json().get('success'):
+                                # Set flag with 1h TTL — IR won't be sent again
+                                # until CEC appears (clears flag) or TTL expires
+                                r.set('ir_wake_sent', '1', ex=3600)
+                                logging.info(
+                                    'Display schedule: IR wake sent %s:%s (CEC unavailable)',
+                                    ir_protocol, ir_scancode,
+                                )
+                        except Exception as e:
+                            logging.warning('Display schedule: IR API call failed: %s', e)
+        else:
+            # --- TV should be OFF ---
+            if cec_available and tv_on:
+                try:
+                    requests.post(
+                        'http://anthias-server:8080/api/v2/cec/standby',
+                        timeout=15,
+                    )
+                    logging.info('Display schedule: CEC standby sent (day=%s, time=%s)', day_key, now.strftime('%H:%M'))
+                except Exception as e:
+                    logging.warning('Display schedule: CEC standby failed: %s', e)
+
     except (json.JSONDecodeError, TypeError, KeyError) as e:
         logging.warning('Display schedule error: %s', e)
     except Exception as e:
-        logging.error('Display schedule unexpected error: %s', e)
+        import traceback
+        logging.error('Display schedule unexpected error: %s\n%s', e, traceback.format_exc())

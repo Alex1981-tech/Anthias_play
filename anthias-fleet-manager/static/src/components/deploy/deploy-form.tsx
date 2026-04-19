@@ -25,14 +25,21 @@ import {
   FaList,
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
-import { media as mediaApi, folders as foldersApi, playbackLog } from '@/services/api'
-import type { MediaFile, MediaFolder } from '@/types'
+import { media as mediaApi, folders as foldersApi, playbackLog, cctv as cctvApi } from '@/services/api'
+import { CctvFormContent } from '@/components/cctv/cctv-form-modal'
+import CctvFormModal from '@/components/cctv/cctv-form-modal'
+import type { MediaFile, MediaFolder, CctvConfig } from '@/types'
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
+}
+
+function baseName(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.substring(0, dot) : name
 }
 
 function getDomain(url: string): string {
@@ -71,6 +78,8 @@ function FileTypeIcon({ type }: { type: string }) {
       return <FaVideo />
     case 'web':
       return <FaGlobe />
+    case 'cctv':
+      return <FaVideo />
     default:
       return <FaFile />
   }
@@ -84,6 +93,43 @@ function FilePreview({ file }: { file: MediaFile }) {
     objectFit: 'cover',
     borderRadius: '6px 6px 0 0',
     display: 'block',
+  }
+  if (file.file_type === 'cctv') {
+    return (
+      <div style={{ position: 'relative' }}>
+        {thumbUrl ? (
+          <img src={thumbUrl} alt={file.name} style={thumbStyle} />
+        ) : (
+          <div
+            className="d-flex flex-column align-items-center justify-content-center"
+            style={{
+              width: '100%',
+              aspectRatio: '16/9',
+              background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
+              borderRadius: '6px 6px 0 0',
+            }}
+          >
+            <FaVideo style={{ fontSize: '2.5rem', color: '#dc3545', opacity: 0.8 }} />
+          </div>
+        )}
+        <div
+          style={{
+            position: 'absolute',
+            top: '6px',
+            right: '6px',
+            background: 'rgba(220,53,69,0.9)',
+            borderRadius: '4px',
+            padding: '1px 8px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px',
+          }}
+        >
+          <FaVideo style={{ color: '#fff', fontSize: '0.55rem' }} />
+          <small style={{ color: '#fff', fontSize: '0.6rem', fontWeight: 600 }}>CCTV</small>
+        </div>
+      </div>
+    )
   }
   if (file.file_type === 'image' && file.file) {
     return (
@@ -240,6 +286,15 @@ function PreviewModal({
 }) {
   const { t } = useTranslation()
 
+  // Stop CCTV stream when preview modal closes
+  useEffect(() => {
+    if (!file || file.file_type !== 'cctv' || !file.cctv_config) return
+    const configId = file.cctv_config.id
+    return () => {
+      cctvApi.stop(configId).catch(() => {})
+    }
+  }, [file])
+
   if (!file) return null
 
   return (
@@ -250,7 +305,7 @@ function PreviewModal({
       onClick={onClose}
     >
       <div
-        className="modal-dialog modal-lg modal-dialog-centered"
+        className={`modal-dialog modal-dialog-centered ${file.file_type === 'cctv' ? 'modal-xl' : 'modal-lg'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-content" style={{ borderRadius: '12px', overflow: 'hidden' }}>
@@ -262,7 +317,7 @@ function PreviewModal({
               </span>
             </h6>
             <div className="d-flex align-items-center gap-2">
-              {file.source_url && (
+              {file.source_url && file.file_type !== 'cctv' && (
                 <a
                   href={file.source_url}
                   target="_blank"
@@ -315,6 +370,23 @@ function PreviewModal({
                 />
               )
             )}
+            {file.file_type === 'cctv' && file.source_url && (
+              <div style={{ position: 'relative', width: '100%', paddingBottom: '56.25%', backgroundColor: '#000' }}>
+                <iframe
+                  src={file.source_url}
+                  title={file.name}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: '100%',
+                    border: 'none',
+                  }}
+                  allow="autoplay"
+                />
+              </div>
+            )}
             {file.file_type === 'other' && (
               <div className="text-center text-white p-5">
                 <FaFile size={64} className="mb-3" style={{ opacity: 0.5 }} />
@@ -355,14 +427,16 @@ function AddContentModal({
   onClose,
   onUpload,
   onAddUrl,
+  onCctvCreated,
 }: {
   show: boolean
   onClose: () => void
   onUpload: (files: FileList | null) => void
   onAddUrl: (url: string, name: string) => Promise<void>
+  onCctvCreated: () => void
 }) {
   const { t } = useTranslation()
-  const [activeTab, setActiveTab] = useState<'file' | 'url'>('file')
+  const [activeTab, setActiveTab] = useState<'file' | 'url' | 'cctv'>('file')
   const [dragOver, setDragOver] = useState(false)
   const [urlValue, setUrlValue] = useState('')
   const [urlName, setUrlName] = useState('')
@@ -385,6 +459,19 @@ function AddContentModal({
     }
   }
 
+  const handleCctvSave = async (data: Record<string, unknown>) => {
+    await cctvApi.create(data)
+    Swal.fire({
+      icon: 'success',
+      title: t('common.success'),
+      text: t('cctv.streamStarted'),
+      timer: 1500,
+      showConfirmButton: false,
+    })
+    onCctvCreated()
+    onClose()
+  }
+
   return (
     <div
       className="modal d-block"
@@ -394,7 +481,7 @@ function AddContentModal({
     >
       <div
         className="modal-dialog modal-dialog-centered"
-        style={{ maxWidth: '500px' }}
+        style={{ maxWidth: '700px' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-content" style={{ borderRadius: '12px', overflow: 'hidden' }}>
@@ -422,9 +509,16 @@ function AddContentModal({
                 <FaGlobe className="me-1" />
                 {t('content.tabUrl')}
               </button>
+              <button
+                className={`btn btn-link flex-fill py-2 text-decoration-none rounded-0 ${activeTab === 'cctv' ? 'fw-bold border-bottom border-2 border-primary text-primary' : 'text-muted'}`}
+                onClick={() => setActiveTab('cctv')}
+              >
+                <FaVideo className="me-1" />
+                {t('content.tabCctv')}
+              </button>
             </div>
 
-            <div className="p-3">
+            <div className="p-3" style={{ minHeight: '320px', maxHeight: '65vh', overflowY: 'auto' }}>
               {activeTab === 'file' ? (
                 <>
                   <div
@@ -458,7 +552,7 @@ function AddContentModal({
                     }}
                   />
                 </>
-              ) : (
+              ) : activeTab === 'url' ? (
                 <form onSubmit={handleUrlSubmit}>
                   <div className="mb-3">
                     <label className="form-label fw-semibold">{t('content.urlLabel')}</label>
@@ -490,6 +584,11 @@ function AddContentModal({
                     {addingUrl ? t('common.loading') : t('content.addUrl')}
                   </button>
                 </form>
+              ) : (
+                <CctvFormContent
+                  onSave={handleCctvSave}
+                  submitLabel={t('content.addCctv')}
+                />
               )}
             </div>
           </div>
@@ -501,7 +600,7 @@ function AddContentModal({
 
 /* ===== Content Page ===== */
 
-type FilterType = 'all' | 'video' | 'image' | 'web'
+type FilterType = 'all' | 'video' | 'image' | 'web' | 'cctv'
 
 const ContentPage: React.FC = () => {
   const { t } = useTranslation()
@@ -509,10 +608,15 @@ const ContentPage: React.FC = () => {
   const [files, setFiles] = useState<MediaFile[]>([])
   const [loadingFiles, setLoadingFiles] = useState(true)
   const [uploadProgress, setUploadProgress] = useState<number | null>(null)
+  const [uploadStats, setUploadStats] = useState<{ current: number; total: number } | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [previewFile, setPreviewFile] = useState<MediaFile | null>(null)
   const [showAddModal, setShowAddModal] = useState(false)
+
+  // CCTV edit modal
+  const [editCctvConfig, setEditCctvConfig] = useState<CctvConfig | null>(null)
+  const [showCctvEditModal, setShowCctvEditModal] = useState(false)
 
   // View mode
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
@@ -523,6 +627,11 @@ const ContentPage: React.FC = () => {
     setViewMode(mode)
     localStorage.setItem('content-view-mode', mode)
   }
+
+  // Hover preview (list view)
+  const [hoveredFile, setHoveredFile] = useState<MediaFile | null>(null)
+  const [hoverRect, setHoverRect] = useState<DOMRect | null>(null)
+  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Filters
   const [activeFilter, setActiveFilter] = useState<FilterType>('all')
@@ -576,6 +685,7 @@ const ContentPage: React.FC = () => {
       if (e.key === 'Escape') {
         if (previewFile) setPreviewFile(null)
         if (showAddModal) setShowAddModal(false)
+        if (showCctvEditModal) setShowCctvEditModal(false)
       }
     }
     window.addEventListener('keydown', handler)
@@ -585,37 +695,53 @@ const ContentPage: React.FC = () => {
   // --- Upload handler ---
   const handleUpload = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return
-    for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i]
+    // Copy FileList to Array immediately — FileList is a live reference
+    // and gets cleared when input.value = '' runs after first await
+    const files = Array.from(fileList)
+    const total = files.length
+    let uploaded = 0
+    let failed = 0
+    const duplicates: string[] = []
+    for (let i = 0; i < total; i++) {
+      const file = files[i]
       setUploadProgress(0)
+      setUploadStats({ current: i + 1, total })
       try {
         await mediaApi.upload(file, file.name, (pct) => setUploadProgress(pct))
-        Swal.fire({
-          icon: 'success',
-          title: t('common.success'),
-          text: t('content.fileUploaded'),
-          timer: 1500,
-          showConfirmButton: false,
-        })
+        uploaded++
       } catch (err) {
         const msg = String(err)
         if (msg.toLowerCase().includes('already exists')) {
-          Swal.fire({
-            icon: 'info',
-            title: t('content.duplicateTitle'),
-            text: t('content.duplicateText', { name: file.name }),
-            timer: 3000,
-            showConfirmButton: false,
-          })
+          duplicates.push(file.name)
         } else {
-          Swal.fire({ icon: 'error', title: t('common.error'), text: msg })
+          failed++
+          Swal.fire({ icon: 'error', title: t('common.error'), text: `${file.name}: ${msg}` })
         }
       } finally {
         setUploadProgress(null)
       }
     }
-    loadFiles()
-    loadFolders()
+    setUploadStats(null)
+    // Refresh file list first so new files appear immediately
+    await loadFiles()
+    await loadFolders()
+    if (duplicates.length > 0) {
+      Swal.fire({
+        icon: 'info',
+        title: t('content.duplicateTitle'),
+        text: duplicates.join(', '),
+        timer: 3000,
+        showConfirmButton: false,
+      })
+    } else if (uploaded > 0 && failed === 0) {
+      Swal.fire({
+        icon: 'success',
+        title: t('common.success'),
+        text: total === 1 ? t('content.fileUploaded') : `${uploaded} ${t('content.filesUploaded')}`,
+        timer: 1500,
+        showConfirmButton: false,
+      })
+    }
   }
 
   // --- Add URL handler ---
@@ -740,6 +866,39 @@ const ContentPage: React.FC = () => {
     }
   }
 
+  // --- CCTV edit handler ---
+  const handleCctvEdit = async (file: MediaFile) => {
+    if (!file.cctv_config) {
+      // Fetch config from cctv API using media_file's source_url
+      try {
+        const configs = await cctvApi.list()
+        const config = configs.find((c) => c.media_file_id === file.id)
+        if (config) {
+          setEditCctvConfig(config)
+          setShowCctvEditModal(true)
+        }
+      } catch {
+        Swal.fire({ icon: 'error', title: t('common.error'), text: 'Failed to load CCTV config' })
+      }
+    } else {
+      setEditCctvConfig(file.cctv_config)
+      setShowCctvEditModal(true)
+    }
+  }
+
+  const handleCctvSave = async (data: Record<string, unknown>) => {
+    if (!editCctvConfig) return
+    try {
+      await cctvApi.update(editCctvConfig.id, data)
+      setShowCctvEditModal(false)
+      setEditCctvConfig(null)
+      loadFiles()
+      Swal.fire({ icon: 'success', title: t('common.success'), timer: 1200, showConfirmButton: false })
+    } catch (err) {
+      Swal.fire({ icon: 'error', title: t('common.error'), text: String(err) })
+    }
+  }
+
   // --- Filtering ---
   const filteredFiles = files.filter((f) => {
     if (activeFilter !== 'all' && f.file_type !== activeFilter) return false
@@ -753,6 +912,7 @@ const ContentPage: React.FC = () => {
     { key: 'video', icon: <FaVideo />, label: t('content.filterVideo') },
     { key: 'image', icon: <FaImage />, label: t('content.filterImage') },
     { key: 'web', icon: <FaGlobe />, label: t('content.filterWeb') },
+    { key: 'cctv', icon: <FaVideo />, label: 'CCTV' },
   ]
 
   return (
@@ -775,7 +935,7 @@ const ContentPage: React.FC = () => {
       {uploadProgress !== null && (
         <div className="mb-3">
           <div className="d-flex justify-content-between mb-1">
-            <small>{t('content.uploading')}</small>
+            <small>{t('content.uploading')}{uploadStats && uploadStats.total > 1 ? ` (${uploadStats.current}/${uploadStats.total})` : ''}</small>
             <small>{uploadProgress}%</small>
           </div>
           <div className="progress" style={{ height: '6px' }}>
@@ -871,7 +1031,7 @@ const ContentPage: React.FC = () => {
                     onClick={() => setActiveFolder(activeFolder === folder.id ? null : folder.id)}
                     onContextMenu={(e) => {
                       e.preventDefault()
-                      handleDeleteFolder(e as any, folder)
+                      handleDeleteFolder(e as unknown as React.MouseEvent, folder)
                     }}
                     title={`${folder.name} (${folder.file_count})`}
                   >
@@ -968,7 +1128,17 @@ const ContentPage: React.FC = () => {
                 </colgroup>
                 <tbody>
                   {filteredFiles.map((file) => (
-                    <tr key={file.id}>
+                    <tr
+                      key={file.id}
+                      onMouseEnter={(e) => {
+                        if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current)
+                        setHoveredFile(file)
+                        setHoverRect(e.currentTarget.getBoundingClientRect())
+                      }}
+                      onMouseLeave={() => {
+                        hoverTimeoutRef.current = setTimeout(() => setHoveredFile(null), 200)
+                      }}
+                    >
                       {/* Thumbnail */}
                       <td style={{ padding: '4px 6px', verticalAlign: 'middle' }}>
                         {file.processing_status === 'processing' ? (
@@ -1038,6 +1208,31 @@ const ContentPage: React.FC = () => {
                               onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
                             />
                           </div>
+                        ) : file.file_type === 'cctv' ? (
+                          file.thumbnail_file_url ? (
+                            <img
+                              src={file.thumbnail_file_url}
+                              alt={file.name}
+                              style={{ width: '64px', aspectRatio: '16/9', objectFit: 'cover', borderRadius: '4px', display: 'block', cursor: 'pointer' }}
+                              onClick={() => handleCctvEdit(file)}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: '64px',
+                                aspectRatio: '16/9',
+                                background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
+                                borderRadius: '4px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                              }}
+                              onClick={() => handleCctvEdit(file)}
+                            >
+                              <FaVideo style={{ fontSize: '1rem', color: '#dc3545' }} />
+                            </div>
+                          )
                         ) : (
                           <div
                             style={{
@@ -1127,10 +1322,10 @@ const ContentPage: React.FC = () => {
                       )}
                       {/* Playback duration */}
                       <td className="text-muted" style={{ padding: '4px 6px', verticalAlign: 'middle', fontSize: '0.75rem', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                        {playbackStats[file.name] > 0 && (
+                        {playbackStats[baseName(file.name)] > 0 && (
                           <span className="d-inline-flex align-items-center gap-1 text-info">
                             <FaClock />
-                            {formatPlaybackDuration(playbackStats[file.name])}
+                            {formatPlaybackDuration(playbackStats[baseName(file.name)])}
                           </span>
                         )}
                       </td>
@@ -1150,13 +1345,23 @@ const ContentPage: React.FC = () => {
                           ) : (
                             <span style={{ width: '26px' }} />
                           )}
-                          <button
-                            className="btn btn-sm btn-outline-secondary py-0 px-1"
-                            title={t('content.rename')}
-                            onClick={(e) => handleRenameStart(e, file)}
-                          >
-                            <FaPen style={{ fontSize: '0.65rem' }} />
-                          </button>
+                          {file.file_type === 'cctv' ? (
+                            <button
+                              className="btn btn-sm btn-outline-secondary py-0 px-1"
+                              title={t('common.edit')}
+                              onClick={(e) => { e.stopPropagation(); handleCctvEdit(file) }}
+                            >
+                              <FaPen style={{ fontSize: '0.65rem' }} />
+                            </button>
+                          ) : (
+                            <button
+                              className="btn btn-sm btn-outline-secondary py-0 px-1"
+                              title={t('content.rename')}
+                              onClick={(e) => handleRenameStart(e, file)}
+                            >
+                              <FaPen style={{ fontSize: '0.65rem' }} />
+                            </button>
+                          )}
                           <button
                             className="btn btn-sm btn-outline-danger py-0 px-1"
                             title={t('common.delete')}
@@ -1170,6 +1375,136 @@ const ContentPage: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+
+              {/* Hover preview popup */}
+              {hoveredFile && hoverRect && (() => {
+                const f = hoveredFile
+                return (
+                  <div
+                    style={{
+                      position: 'fixed',
+                      left: Math.min(hoverRect.left, window.innerWidth - 320),
+                      top: hoverRect.bottom + 8 + 230 > window.innerHeight
+                        ? hoverRect.top - 8 - 240
+                        : hoverRect.bottom + 8,
+                      zIndex: 10000,
+                      width: '300px',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    <div
+                      className="shadow-lg"
+                      style={{
+                        background: 'var(--bs-body-bg, #fff)',
+                        border: '1px solid var(--bs-border-color, #dee2e6)',
+                        borderRadius: '8px',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {/* Preview content */}
+                      {f.file_type === 'video' && f.file ? (
+                        f.thumbnail_file_url ? (
+                          <img
+                            src={f.thumbnail_file_url}
+                            alt={f.name}
+                            style={{ width: '100%', height: '170px', objectFit: 'cover', display: 'block', background: '#000' }}
+                          />
+                        ) : (
+                          <video
+                            src={f.url}
+                            autoPlay
+                            muted
+                            loop
+                            playsInline
+                            style={{ width: '100%', height: '170px', objectFit: 'cover', display: 'block', background: '#000' }}
+                          />
+                        )
+                      ) : f.file_type === 'image' && f.file ? (
+                        <img
+                          src={f.thumbnail_file_url || f.url}
+                          alt={f.name}
+                          style={{ width: '100%', height: '170px', objectFit: 'cover', display: 'block', background: '#000' }}
+                        />
+                      ) : f.file_type === 'web' && f.source_url ? (
+                        <div
+                          style={{
+                            width: '100%',
+                            height: '170px',
+                            background: 'linear-gradient(135deg, #e8f4fd 0%, #d0e8f7 100%)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {f.thumbnail_url ? (
+                            <img src={f.thumbnail_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : (
+                            <>
+                              <img
+                                src={`https://www.google.com/s2/favicons?domain=${getDomain(f.source_url)}&sz=64`}
+                                alt=""
+                                style={{ width: '48px', height: '48px', marginBottom: '8px' }}
+                                onError={(e) => { (e.target as HTMLImageElement).style.display = 'none' }}
+                              />
+                              <small className="text-muted px-3 text-center" style={{ fontSize: '0.75rem', wordBreak: 'break-all' }}>
+                                {getDomain(f.source_url)}
+                              </small>
+                            </>
+                          )}
+                        </div>
+                      ) : f.file_type === 'cctv' ? (
+                        <div
+                          style={{
+                            width: '100%',
+                            height: '170px',
+                            background: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {f.thumbnail_file_url ? (
+                            <img src={f.thumbnail_file_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : (
+                            <FaVideo style={{ fontSize: '2.5rem', color: '#dc3545' }} />
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          className="d-flex flex-column align-items-center justify-content-center"
+                          style={{
+                            width: '100%',
+                            height: '170px',
+                            background: 'var(--bs-gray-200, #e9ecef)',
+                            color: 'var(--bs-gray-500, #adb5bd)',
+                            fontSize: '2.5rem',
+                          }}
+                        >
+                          <FileTypeIcon type={f.file_type} />
+                          <small className="mt-2" style={{ fontSize: '0.7rem' }}>
+                            {t('content.noPreview')}
+                          </small>
+                        </div>
+                      )}
+                      {/* Info footer */}
+                      <div className="p-2">
+                        <div className="fw-semibold mb-1" style={{ fontSize: '0.85rem', wordBreak: 'break-word' }}>
+                          {f.name}
+                        </div>
+                        <div className="d-flex gap-3 text-muted" style={{ fontSize: '0.75rem' }}>
+                          <span className="d-inline-flex align-items-center gap-1">
+                            <FileTypeIcon type={f.file_type} />
+                            {f.file_type.charAt(0).toUpperCase() + f.file_type.slice(1)}
+                          </span>
+                          {f.file_size > 0 && <span>{formatFileSize(f.file_size)}</span>}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
             </div>
           ) : (
             /* ===== GRID VIEW ===== */
@@ -1332,7 +1667,9 @@ const ContentPage: React.FC = () => {
                       )}
                       <div className="d-flex align-items-center gap-1 mt-1" style={{ fontSize: '0.7rem' }}>
                         <FileTypeIcon type={file.file_type} />
-                        {file.file_size > 0 ? (
+                        {file.file_type === 'cctv' ? (
+                          <span className="text-danger fw-semibold">CCTV</span>
+                        ) : file.file_size > 0 ? (
                           <span className="text-muted">{formatFileSize(file.file_size)}</span>
                         ) : file.source_url ? (
                           <span className="text-muted">{getDomain(file.source_url)}</span>
@@ -1357,7 +1694,7 @@ const ContentPage: React.FC = () => {
                         </div>
                       )}
                       <div className="d-flex align-items-center gap-1 mt-1" onClick={(e) => e.stopPropagation()}>
-                        {file.source_url && (
+                        {file.source_url && file.file_type !== 'cctv' && (
                           <a
                             href={file.source_url}
                             target="_blank"
@@ -1368,13 +1705,23 @@ const ContentPage: React.FC = () => {
                             <FaExternalLinkAlt style={{ fontSize: '0.65rem' }} />
                           </a>
                         )}
-                        <button
-                          className="btn btn-sm btn-outline-secondary py-0 px-1"
-                          title={t('content.rename')}
-                          onClick={(e) => handleRenameStart(e, file)}
-                        >
-                          <FaPen style={{ fontSize: '0.65rem' }} />
-                        </button>
+                        {file.file_type === 'cctv' ? (
+                          <button
+                            className="btn btn-sm btn-outline-secondary py-0 px-1"
+                            title={t('common.edit')}
+                            onClick={(e) => { e.stopPropagation(); handleCctvEdit(file) }}
+                          >
+                            <FaPen style={{ fontSize: '0.65rem' }} />
+                          </button>
+                        ) : (
+                          <button
+                            className="btn btn-sm btn-outline-secondary py-0 px-1"
+                            title={t('content.rename')}
+                            onClick={(e) => handleRenameStart(e, file)}
+                          >
+                            <FaPen style={{ fontSize: '0.65rem' }} />
+                          </button>
+                        )}
                         <button
                           className="btn btn-sm btn-outline-danger py-0 px-1"
                           title={t('common.delete')}
@@ -1382,10 +1729,10 @@ const ContentPage: React.FC = () => {
                         >
                           <FaTrash style={{ fontSize: '0.65rem' }} />
                         </button>
-                        {playbackStats[file.name] > 0 && (
+                        {playbackStats[baseName(file.name)] > 0 && (
                           <span className="ms-auto d-flex align-items-center gap-1 text-info" style={{ fontSize: '0.8rem' }} title={t('content.totalPlayTime')}>
                             <FaClock />
-                            {formatPlaybackDuration(playbackStats[file.name])}
+                            {formatPlaybackDuration(playbackStats[baseName(file.name)])}
                           </span>
                         )}
                       </div>
@@ -1407,6 +1754,15 @@ const ContentPage: React.FC = () => {
         onClose={() => setShowAddModal(false)}
         onUpload={handleUpload}
         onAddUrl={handleAddUrl}
+        onCctvCreated={() => { loadFiles(); loadFolders() }}
+      />
+
+      {/* CCTV Edit Modal */}
+      <CctvFormModal
+        show={showCctvEditModal}
+        onClose={() => { setShowCctvEditModal(false); setEditCctvConfig(null) }}
+        onSave={handleCctvSave}
+        config={editCctvConfig}
       />
     </div>
   )

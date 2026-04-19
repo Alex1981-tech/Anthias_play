@@ -2,12 +2,26 @@ import logging
 import threading
 from datetime import timedelta
 from os import path
-from random import shuffle
+import secrets
 
 from django.utils import timezone
 
 from anthias_app.models import Asset, ScheduleSlot, ScheduleSlotItem
 from settings import settings
+
+_sysrandom = secrets.SystemRandom()
+
+
+def _secure_shuffle(lst):
+    """Shuffle list in-place using a cryptographically secure RNG."""
+    _sysrandom.shuffle(lst)
+
+
+def _set_time(dt, t, second=0):
+    """Replace time components on a datetime, zeroing microseconds."""
+    return dt.replace(
+        hour=t.hour, minute=t.minute, second=second, microsecond=0,
+    )
 
 
 def get_specific_asset(asset_id):
@@ -19,7 +33,7 @@ def get_specific_asset(asset_id):
         return None
 
 
-def _asset_to_dict(asset, duration_override=None):
+def _asset_to_dict(asset, duration_override=None, volume=None, mute=False):
     """Convert an Asset instance to the dict format expected by the viewer."""
     d = {
         k: v for k, v in asset.__dict__.items()
@@ -27,6 +41,8 @@ def _asset_to_dict(asset, duration_override=None):
     }
     if duration_override is not None:
         d['duration'] = duration_override
+    d['volume'] = volume
+    d['mute'] = mute
     return d
 
 
@@ -103,7 +119,18 @@ def _generate_schedule_playlist(slots, skip_event_id=None):
                 active_time = slot
 
     # Priority: event > time > default
-    active_slot = active_event or active_time or default_slot
+    # If a higher-priority slot has no items, fall back to lower priority.
+    active_slot = None
+    for candidate in [active_event, active_time, default_slot]:
+        if candidate is None:
+            continue
+        has_items = ScheduleSlotItem.objects.filter(slot=candidate).exists()
+        if has_items:
+            active_slot = candidate
+            break
+    # If no slot has items, still use the best available for deadline calc
+    if active_slot is None:
+        active_slot = active_event or active_time or default_slot
 
     if active_slot is None:
         # Slots defined but nothing active right now and no default
@@ -134,11 +161,13 @@ def _generate_schedule_playlist(slots, skip_event_id=None):
         asset = item.asset
         if not asset.is_enabled:
             continue
-        playlist.append(_asset_to_dict(asset, item.duration_override))
+        playlist.append(_asset_to_dict(
+            asset, item.duration_override, item.volume, item.mute,
+        ))
 
     # Never shuffle event slots (strict order matters)
     if not no_loop and settings['shuffle_playlist']:
-        shuffle(playlist)
+        _secure_shuffle(playlist)
 
     deadline = _calc_slot_deadline(active_slot, slots)
     logging.debug(
@@ -162,33 +191,14 @@ def _calc_slot_deadline(active_slot, all_slots):
 
     # Event slots: end at their computed time_to (includes seconds)
     if getattr(active_slot, 'slot_type', 'time') == 'event':
-        return now.replace(
-            hour=active_slot.time_to.hour,
-            minute=active_slot.time_to.minute,
-            second=active_slot.time_to.second,
-            microsecond=0,
-        )
+        return _set_time(now, active_slot.time_to, active_slot.time_to.second)
 
     # --- Time slot: calculate own end time ---
-    if not active_slot.is_overnight:
-        slot_end = now.replace(
-            hour=active_slot.time_to.hour,
-            minute=active_slot.time_to.minute,
-            second=0, microsecond=0,
-        )
-    elif current_time >= active_slot.time_from:
-        tomorrow = now + timedelta(days=1)
-        slot_end = tomorrow.replace(
-            hour=active_slot.time_to.hour,
-            minute=active_slot.time_to.minute,
-            second=0, microsecond=0,
-        )
+    if active_slot.is_overnight and current_time >= active_slot.time_from:
+        base = now + timedelta(days=1)
     else:
-        slot_end = now.replace(
-            hour=active_slot.time_to.hour,
-            minute=active_slot.time_to.minute,
-            second=0, microsecond=0,
-        )
+        base = now
+    slot_end = _set_time(base, active_slot.time_to)
 
     # Also check for upcoming events that should interrupt this time slot.
     # Without this, the viewer would sleep until the time slot ends and
@@ -215,14 +225,12 @@ def _calc_next_slot_start(non_default_slots):
 
         # One-time event (empty days, has start_date): use start_date directly
         if not days and getattr(slot, 'start_date', None):
-            candidate = now.replace(
+            base = now.replace(
                 year=slot.start_date.year,
                 month=slot.start_date.month,
                 day=slot.start_date.day,
-                hour=slot.time_from.hour,
-                minute=slot.time_from.minute,
-                second=0, microsecond=0,
             )
+            candidate = _set_time(base, slot.time_from)
             if candidate > now:
                 candidates.append(candidate)
             continue
@@ -232,11 +240,7 @@ def _calc_next_slot_start(non_default_slots):
             check_weekday = check_date.isoweekday()
             if days and check_weekday not in days:
                 continue
-            candidate = check_date.replace(
-                hour=slot.time_from.hour,
-                minute=slot.time_from.minute,
-                second=0, microsecond=0,
-            )
+            candidate = _set_time(check_date, slot.time_from)
             if candidate > now:
                 candidates.append(candidate)
                 break  # found nearest day for this slot
@@ -410,6 +414,18 @@ class Scheduler(object):
             new_slot_id,
         )
         self._start_deadline_timer()
+
+    def should_refresh(self):
+        """Check if schedule changed without performing full update.
+
+        Called periodically during long/infinite playback to detect
+        new slots added via API (DB mtime change) or passed deadlines.
+        """
+        if self.get_db_mtime() > self.last_update_db_mtime:
+            return True
+        if self.deadline and self.deadline <= timezone.now():
+            return True
+        return False
 
     def get_db_mtime(self):
         # get database file last modification time

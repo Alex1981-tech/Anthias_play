@@ -9,3 +9,6 @@ __pycache__/
 deploy_files/
 *.log
 .DS_Store
+AUDIT.md
+CLAUDE.md
+PROVISION_PLAN.md

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react'
+import React, { useEffect, useState, useCallback, useRef, useContext } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
@@ -8,6 +8,7 @@ import {
   FaMemory,
   FaHdd,
   FaClock,
+  FaTerminal as FaTerminalIcon,
   FaMicrochip,
   FaNetworkWired,
   FaCamera,
@@ -37,13 +38,19 @@ import {
   FaTachometerAlt,
   FaBolt,
   FaExclamationTriangle,
+  FaDownload,
+  FaCheckCircle,
+  FaShieldAlt,
+  FaPowerOff,
 } from 'react-icons/fa'
 import Swal from 'sweetalert2'
 import { players as playersApi, media as mediaApi, folders as foldersApi, schedule as scheduleApi, cctv as cctvApi } from '@/services/api'
 import { translateApiError } from '@/utils/translateError'
-import type { Player, PlayerInfo, PlayerAsset, MediaFile, MediaFolder } from '@/types'
+import type { Player, PlayerInfo, PlayerAsset, MediaFile, MediaFolder, ScheduleSlot, PlayerUpdateCheckResult, CecStatus, IrStatus } from '@/types'
 import { PlayerSchedule } from './player-schedule'
 import { ScheduleTimeline } from './schedule-timeline'
+import PlayerTerminal from './player-terminal'
+import { RoleContext } from '@/components/app'
 
 const getAssetTypeIcon = (mimetype: string) => {
   if (!mimetype) return <FaFile />
@@ -77,6 +84,15 @@ const formatDuration = (val: number | string, t: (key: string) => string) => {
   return remSec > 0
     ? `${min} ${t('assets.minutes')} ${remSec} ${t('assets.seconds')}`
     : `${min} ${t('assets.minutes')}`
+}
+
+const IR_PRESETS: Record<string, { protocol: string; scancode: string }> = {
+  samsung: { protocol: 'samsung36', scancode: '0x0707E01F' },
+  lg: { protocol: 'nec', scancode: '0x20DF10EF' },
+  sony: { protocol: 'sony15', scancode: '0x0A90' },
+  panasonic: { protocol: 'panasonic', scancode: '0x400401BC' },
+  philips: { protocol: 'rc6_mce', scancode: '0x800F040C' },
+  sharp: { protocol: 'necx', scancode: '0x007F0A' },
 }
 
 const toDatePart = (iso: string) => {
@@ -145,8 +161,10 @@ const PlayerDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const role = useContext(RoleContext)
 
   const [player, setPlayer] = useState<Player | null>(null)
+  const [showTerminal, setShowTerminal] = useState(false)
   const [info, setInfo] = useState<PlayerInfo | null>(null)
   const [assets, setAssets] = useState<PlayerAsset[]>([])
   const [loading, setLoading] = useState(true)
@@ -197,13 +215,28 @@ const PlayerDetail: React.FC = () => {
   const [scheduleEnabled, setScheduleEnabled] = useState(false)
   const handleScheduleChange = useCallback((enabled: boolean) => setScheduleEnabled(enabled), [])
 
+  // Capability detection for standard Anthias players
+  const [hasSchedule, setHasSchedule] = useState<boolean | null>(null)
+  const [hasScreenshot, setHasScreenshot] = useState<boolean | null>(null)
+  const [hasPlaybackControl, setHasPlaybackControl] = useState(true)
+
   // Schedule slots for timeline
-  const [scheduleSlots, setScheduleSlots] = useState<any[]>([])
-  const handleSlotsLoaded = useCallback((slots: any[]) => setScheduleSlots(slots), [])
+  const [scheduleSlots, setScheduleSlots] = useState<ScheduleSlot[]>([])
+  const handleSlotsLoaded = useCallback((slots: ScheduleSlot[]) => setScheduleSlots(slots), [])
+
+  // Player update state
+  const [updateChecking, setUpdateChecking] = useState(false)
+  const [updateAvailable, setUpdateAvailable] = useState<boolean | null>(null)
+  const [latestSha, setLatestSha] = useState('')
+  const [updating, setUpdating] = useState(false)
+
+  // CEC monitor control
+  const [cecStatus, setCecStatus] = useState<CecStatus | null>(null)
+  const [cecLoading, setCecLoading] = useState(false)
 
   // Player settings modal state
   const [showSettingsModal, setShowSettingsModal] = useState(false)
-  const [deviceSettings, setDeviceSettings] = useState<Record<string, any> | null>(null)
+  const [_deviceSettings, setDeviceSettings] = useState<Record<string, unknown> | null>(null)
   const [settingsLoading, setSettingsLoading] = useState(false)
   const [settingsSaving, setSettingsSaving] = useState(false)
   const [settingsForm, setSettingsForm] = useState({
@@ -226,6 +259,14 @@ const PlayerDetail: React.FC = () => {
     enabled: false,
     days: { '1': { on: '08:00', off: '22:00' }, '2': { on: '08:00', off: '22:00' }, '3': { on: '08:00', off: '22:00' }, '4': { on: '08:00', off: '22:00' }, '5': { on: '08:00', off: '22:00' }, '6': null, '7': null },
   })
+
+  // IR fallback state
+  const [irStatus, setIrStatus] = useState<IrStatus | null>(null)
+  const [irEnabled, setIrEnabled] = useState(false)
+  const [irPreset, setIrPreset] = useState('custom')
+  const [irProtocol, setIrProtocol] = useState('')
+  const [irScancode, setIrScancode] = useState('')
+  const [irTesting, setIrTesting] = useState(false)
 
   // Sorting
   const [sortField, setSortField] = useState<SortField | null>(null)
@@ -363,6 +404,39 @@ const PlayerDetail: React.FC = () => {
     }
     loadInfo()
     loadAssets()
+    // Load display power schedule + IR settings on page init
+    if (player.is_online) {
+      playersApi.getSettings(id).then((data) => {
+        const raw = data as Record<string, unknown>
+        if (raw.display_power_schedule && typeof raw.display_power_schedule === 'object') {
+          const dps = raw.display_power_schedule as Record<string, unknown>
+          setDisplaySchedule({
+            enabled: !!dps.enabled,
+            days: (dps.days as Record<string, { on: string; off: string } | null>) || {
+              '1': { on: '08:00', off: '22:00' }, '2': { on: '08:00', off: '22:00' },
+              '3': { on: '08:00', off: '22:00' }, '4': { on: '08:00', off: '22:00' },
+              '5': { on: '08:00', off: '22:00' }, '6': null, '7': null,
+            },
+          })
+        }
+        // IR settings for button visibility
+        const irEn = !!raw.ir_enabled
+        const irProto = String(raw.ir_protocol || '')
+        const irScan = String(raw.ir_power_scancode || '')
+        setIrEnabled(irEn)
+        setIrProtocol(irProto)
+        setIrScancode(irScan)
+        const matchedPreset = Object.entries(IR_PRESETS).find(
+          ([, v]) => v.protocol === irProto && v.scancode === irScan
+        )
+        setIrPreset(matchedPreset ? matchedPreset[0] : 'custom')
+      }).catch(() => {})
+      playersApi.getIrStatus(id).then(setIrStatus).catch(() => setIrStatus(null))
+    }
+    // Load CEC status (silent fail if not supported)
+    if (player.is_online) {
+      playersApi.getCecStatus(id).then(setCecStatus).catch(() => setCecStatus(null))
+    }
     // Auto-request screenshot on page load
     if (player.is_online) {
       const loadScreenshot = async () => {
@@ -370,8 +444,9 @@ const PlayerDetail: React.FC = () => {
         try {
           const url = await playersApi.getScreenshot(id)
           setScreenshotUrl(url)
+          setHasScreenshot(true)
         } catch {
-          // Screenshot may not be available
+          setHasScreenshot(false)
         } finally {
           setScreenshotLoading(false)
         }
@@ -392,57 +467,67 @@ const PlayerDetail: React.FC = () => {
     mediaApi.list().then(files => setMediaFiles(files)).catch(() => {})
   }, [])
 
-  // Detect schedule mode
+  // Detect schedule mode (also probes capability)
   useEffect(() => {
     if (!id || !player?.is_online) return
     scheduleApi.getStatus(id).then(s => {
       setScheduleEnabled(s.schedule_enabled)
-    }).catch(() => {})
+      setHasSchedule(true)
+    }).catch(() => {
+      setHasSchedule(false)
+    })
   }, [id, player])
 
-  // Detect CCTV asset and auto-enable live view only when stream is running
+  // Detect CCTV: only show live view if the player is CURRENTLY showing a CCTV asset
   useEffect(() => {
-    const cctvAsset = assets.find(a => a.uri?.includes('/cctv/'))
-    if (cctvAsset) {
-      const match = cctvAsset.uri.match(/\/cctv\/([a-f0-9-]+)/)
-      if (match) {
-        const configId = match[1]
-        setCctvConfigId(configId)
-        // Check if stream is actually running before enabling live view
-        cctvApi.status(configId).then(res => {
-          setLiveViewEnabled(res.status === 'running')
-        }).catch(() => {
-          setLiveViewEnabled(false)
-        })
-        return
-      }
-    }
-    setCctvConfigId(null)
-    setLiveViewEnabled(false)
-  }, [assets])
+    if (!id || !player?.is_online) return
 
-  // Periodically re-check CCTV stream status (every 30s)
-  useEffect(() => {
-    if (!cctvConfigId) return
-    const checkStatus = () => {
-      cctvApi.status(cctvConfigId).then(res => {
-        setLiveViewEnabled(res.status === 'running')
+    const checkNowPlaying = () => {
+      playersApi.nowPlaying(id!).then(np => {
+        if (!np) { setCctvConfigId(null); setLiveViewEnabled(false); return }
+        // Find the asset in the player's library to get its URI
+        const asset = assets.find(a => a.asset_id === np.asset_id)
+        const uri = asset?.uri || ''
+        if (uri.includes('/cctv/')) {
+          const match = uri.match(/\/cctv\/([a-f0-9-]+)/)
+          if (match) {
+            const configId = match[1]
+            setCctvConfigId(configId)
+            cctvApi.status(configId).then(res => {
+              setLiveViewEnabled(res.status === 'running')
+            }).catch(() => setLiveViewEnabled(false))
+            return
+          }
+        }
+        setCctvConfigId(null)
+        setLiveViewEnabled(false)
       }).catch(() => {
+        setCctvConfigId(null)
         setLiveViewEnabled(false)
       })
     }
-    const intervalId = setInterval(checkStatus, 30000)
-    return () => clearInterval(intervalId)
-  }, [cctvConfigId])
 
-  // CCTV snapshot auto-refresh (every 2s)
+    checkNowPlaying()
+    const intervalId = setInterval(checkNowPlaying, 15000)
+    return () => clearInterval(intervalId)
+  }, [id, player?.is_online, assets])
+
+  // CCTV snapshot auto-refresh (every 2s) — try snapshot.jpg, fallback to cam_0.jpg
   useEffect(() => {
     if (!cctvConfigId || !liveViewEnabled) {
       setLiveSnapshotUrl('')
       return
     }
+    const ts = () => Date.now()
+    const snapshotUrl = `/media/cctv/${cctvConfigId}/snapshot.jpg`
+    const cam0Url = `/media/cctv/${cctvConfigId}/cam_0.jpg`
+
     const updateSnapshot = () => {
-      setLiveSnapshotUrl(`/media/cctv/${cctvConfigId}/snapshot.jpg?t=${Date.now()}`)
+      // Try snapshot.jpg first (mosaic or stitched grid), fallback to cam_0.jpg
+      const img = new Image()
+      img.onload = () => setLiveSnapshotUrl(`${snapshotUrl}?t=${ts()}`)
+      img.onerror = () => setLiveSnapshotUrl(`${cam0Url}?t=${ts()}`)
+      img.src = `${snapshotUrl}?t=${ts()}`
     }
     updateSnapshot()
     const intervalId = setInterval(updateSnapshot, 2000)
@@ -470,6 +555,27 @@ const PlayerDetail: React.FC = () => {
     return () => window.removeEventListener('keydown', handler)
   }, [previewAsset])
 
+  const handleForget = async () => {
+    const result = await Swal.fire({
+      title: t('players.forgetTitle'),
+      text: t('players.forgetConfirm'),
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc3545',
+      confirmButtonText: t('players.forget'),
+      cancelButtonText: t('common.cancel'),
+    })
+    if (result.isConfirmed && id) {
+      try {
+        await playersApi.delete(id)
+        Swal.fire({ icon: 'success', title: t('players.forgotten'), timer: 1500, showConfirmButton: false })
+        navigate('/')
+      } catch (error) {
+        Swal.fire({ icon: 'error', title: t('common.error'), text: String(error) })
+      }
+    }
+  }
+
   const handleReboot = async () => {
     if (!id) return
     const result = await Swal.fire({
@@ -490,6 +596,62 @@ const PlayerDetail: React.FC = () => {
     }
   }
 
+  const handleUpdateCheck = useCallback(async (silent = false) => {
+    if (!id) return
+    setUpdateChecking(true)
+    try {
+      const result = await playersApi.updateCheck(id)
+      setUpdateAvailable(result.update_available)
+      setLatestSha(result.latest_sha)
+    } catch {
+      if (!silent) {
+        setUpdateAvailable(null)
+      }
+    } finally {
+      setUpdateChecking(false)
+    }
+  }, [id])
+
+  // Auto-check for updates when player info is loaded and player is online
+  useEffect(() => {
+    if (info?.anthias_version && player?.is_online) {
+      handleUpdateCheck(true)
+    }
+  }, [info?.anthias_version, player?.is_online, handleUpdateCheck])
+
+  const handleUpdate = async () => {
+    if (!id) return
+    const confirm = await Swal.fire({
+      icon: 'question',
+      title: t('players.updatePlayer'),
+      text: t('players.updateConfirm'),
+      showCancelButton: true,
+      confirmButtonText: t('players.updatePlayer'),
+      cancelButtonText: t('common.cancel'),
+    })
+    if (!confirm.isConfirmed) return
+    setUpdating(true)
+    try {
+      const result = await playersApi.triggerUpdate(id)
+      if (result.success) {
+        setUpdateAvailable(false)
+        Swal.fire({
+          icon: 'success',
+          title: t('players.updatePlayer'),
+          text: t('players.updateTriggered'),
+          timer: 4000,
+          showConfirmButton: false,
+        })
+      } else {
+        Swal.fire({ icon: 'error', title: t('players.updateFailed'), text: t('players.updateFailed') })
+      }
+    } catch (err) {
+      Swal.fire({ icon: 'error', title: t('players.updateFailed'), text: String(err) })
+    } finally {
+      setUpdating(false)
+    }
+  }
+
   const handleScreenshot = async () => {
     if (!id) return
     setScreenshotLoading(true)
@@ -497,8 +659,13 @@ const PlayerDetail: React.FC = () => {
       if (screenshotUrl) URL.revokeObjectURL(screenshotUrl)
       const url = await playersApi.getScreenshot(id)
       setScreenshotUrl(url)
+      setHasScreenshot(true)
     } catch {
-      Swal.fire({ icon: 'error', title: t('common.error'), text: t('players.screenshotError') })
+      if (hasScreenshot === null) {
+        setHasScreenshot(false)
+      } else {
+        Swal.fire({ icon: 'error', title: t('common.error'), text: t('players.screenshotError') })
+      }
     } finally {
       setScreenshotLoading(false)
     }
@@ -515,7 +682,7 @@ const PlayerDetail: React.FC = () => {
       a.asset_id === asset.asset_id ? { ...a, is_enabled: newEnabled, is_active: newActive } : a
     ))
     try {
-      await playersApi.updateAsset(id, asset.asset_id, { is_enabled: newEnabled } as any)
+      await playersApi.updateAsset(id, asset.asset_id, { is_enabled: newEnabled })
       // Silent refresh — update from server without showing spinner
       const freshAssets = await playersApi.getAssets(id)
       setAssets(Array.isArray(freshAssets) ? freshAssets : [])
@@ -533,9 +700,21 @@ const PlayerDetail: React.FC = () => {
   // Asset delete
   const handleDeleteAsset = async (asset: PlayerAsset) => {
     if (!id) return
+
+    // Check if asset is used in any schedule slots
+    const usedInSlots = scheduleSlots.filter(slot =>
+      slot.items.some(item => item.asset_id === asset.asset_id)
+    )
+
+    let confirmText = t('assets.confirmDelete')
+    if (usedInSlots.length > 0) {
+      const slotNames = usedInSlots.map(s => s.name).join(', ')
+      confirmText = t('assets.usedInSlots', { slots: slotNames })
+    }
+
     const result = await Swal.fire({
       title: t('assets.deleteAsset'),
-      text: t('assets.confirmDelete'),
+      text: confirmText,
       icon: 'warning',
       showCancelButton: true,
       confirmButtonText: t('common.delete'),
@@ -545,7 +724,14 @@ const PlayerDetail: React.FC = () => {
       try {
         await playersApi.deleteAsset(id, asset.asset_id)
         Swal.fire({ icon: 'success', title: t('assets.deleted'), timer: 1500, showConfirmButton: false })
-        loadAssets()
+        setAssets(prev => prev.filter(a => a.asset_id !== asset.asset_id))
+        // Update schedule slots — remove deleted asset from items
+        if (usedInSlots.length > 0) {
+          setScheduleSlots(prev => prev.map(slot => ({
+            ...slot,
+            items: slot.items.filter(item => item.asset_id !== asset.asset_id),
+          })))
+        }
       } catch {
         Swal.fire({ icon: 'error', title: t('assets.deleteFailed') })
       }
@@ -584,7 +770,7 @@ const PlayerDetail: React.FC = () => {
   // Save edit
   const handleSaveEdit = async () => {
     if (!id || !editAsset) return
-    const updateData: Record<string, any> = {
+    const updateData: Record<string, string | number | boolean> = {
       name: editForm.name,
       nocache: editForm.nocache ? 1 : 0,
     }
@@ -599,7 +785,7 @@ const PlayerDetail: React.FC = () => {
       updateData.duration = sec
     }
     try {
-      await playersApi.updateAsset(id, editAsset.asset_id, updateData as any)
+      await playersApi.updateAsset(id, editAsset.asset_id, updateData as Partial<PlayerAsset>)
       Swal.fire({ icon: 'success', title: t('assets.updated'), timer: 1500, showConfirmButton: false })
       setEditAsset(null)
       loadAssets()
@@ -617,8 +803,14 @@ const PlayerDetail: React.FC = () => {
       setTimeout(() => {
         handleScreenshot()
       }, 3000)
-    } catch (err: any) {
-      Swal.fire({ icon: 'error', title: t('common.error'), text: translateApiError(err.message, t) })
+    } catch (err: unknown) {
+      const msg = String(err instanceof Error ? err.message : '')
+      if (msg.includes('404') || msg.includes('502') || msg.includes('Not Found')) {
+        setHasPlaybackControl(false)
+        Swal.fire({ icon: 'info', title: t('players.featureNotSupported'), timer: 2000, showConfirmButton: false })
+      } else {
+        Swal.fire({ icon: 'error', title: t('common.error'), text: translateApiError(msg, t) })
+      }
     }
   }
 
@@ -628,15 +820,15 @@ const PlayerDetail: React.FC = () => {
     setShowSettingsModal(true)
     setSettingsLoading(true)
     try {
-      const data = await playersApi.getSettings(id)
+      const data = await playersApi.getSettings(id) as Record<string, string | number | boolean | object>
       setDeviceSettings(data)
       setSettingsForm({
-        player_name: player?.name || data.player_name || '',
+        player_name: player?.name || String(data.player_name || ''),
         default_duration: String(data.default_duration ?? ''),
         default_streaming_duration: String(data.default_streaming_duration ?? ''),
-        audio_output: data.audio_output || 'hdmi',
-        date_format: data.date_format || 'mm/dd/yyyy',
-        resolution: data.resolution || '',
+        audio_output: String(data.audio_output || 'hdmi'),
+        date_format: String(data.date_format || 'mm/dd/yyyy'),
+        resolution: String(data.resolution || ''),
         show_splash: !!data.show_splash,
         default_assets: !!data.default_assets,
         shuffle_playlist: !!data.shuffle_playlist,
@@ -645,9 +837,10 @@ const PlayerDetail: React.FC = () => {
       })
       // Load display power schedule
       if (data.display_power_schedule && typeof data.display_power_schedule === 'object') {
+        const dps = data.display_power_schedule as Record<string, unknown>
         setDisplaySchedule({
-          enabled: !!data.display_power_schedule.enabled,
-          days: data.display_power_schedule.days || {
+          enabled: !!dps.enabled,
+          days: (dps.days as Record<string, { on: string; off: string } | null>) || {
             '1': { on: '08:00', off: '22:00' }, '2': { on: '08:00', off: '22:00' },
             '3': { on: '08:00', off: '22:00' }, '4': { on: '08:00', off: '22:00' },
             '5': { on: '08:00', off: '22:00' }, '6': null, '7': null,
@@ -663,6 +856,20 @@ const PlayerDetail: React.FC = () => {
           },
         })
       }
+      // Load IR fallback settings
+      const irEn = !!data.ir_enabled
+      const irProto = String(data.ir_protocol || '')
+      const irScan = String(data.ir_power_scancode || '')
+      setIrEnabled(irEn)
+      setIrProtocol(irProto)
+      setIrScancode(irScan)
+      // Detect preset from protocol+scancode
+      const matchedPreset = Object.entries(IR_PRESETS).find(
+        ([, v]) => v.protocol === irProto && v.scancode === irScan
+      )
+      setIrPreset(matchedPreset ? matchedPreset[0] : 'custom')
+      // Fetch IR hardware status
+      playersApi.getIrStatus(id).then(setIrStatus).catch(() => setIrStatus(null))
     } catch {
       Swal.fire({ icon: 'error', title: t('common.error'), text: t('playerSettings.loadError') })
       setShowSettingsModal(false)
@@ -676,7 +883,7 @@ const PlayerDetail: React.FC = () => {
     if (!id) return
     setSettingsSaving(true)
     try {
-      const payload: Record<string, any> = {
+      const payload: Record<string, unknown> = {
         player_name: settingsForm.player_name,
         default_duration: settingsForm.default_duration ? parseInt(settingsForm.default_duration, 10) : 0,
         default_streaming_duration: settingsForm.default_streaming_duration ? parseInt(settingsForm.default_streaming_duration, 10) : 0,
@@ -689,13 +896,16 @@ const PlayerDetail: React.FC = () => {
         use_24_hour_clock: settingsForm.use_24_hour_clock,
         debug_logging: settingsForm.debug_logging,
         display_power_schedule: displaySchedule,
+        ir_enabled: irEnabled,
+        ir_protocol: irProtocol,
+        ir_power_scancode: irScancode,
       }
       // Save to player device
       await playersApi.saveSettings(id, payload)
       // Sync player name to fleet manager if changed
       if (settingsForm.player_name && settingsForm.player_name !== player?.name) {
         try {
-          const updated = await playersApi.partialUpdate(id, { name: settingsForm.player_name } as any)
+          const updated = await playersApi.partialUpdate(id, { name: settingsForm.player_name })
           setPlayer(updated)
         } catch {
           // Non-fatal: device settings saved, fleet manager name sync failed
@@ -1073,8 +1283,7 @@ const PlayerDetail: React.FC = () => {
               disabled={!player.is_online}
               title={t('playerSettings.title')}
             >
-              <FaCog className="me-1" />
-              {t('playerSettings.title')}
+              <FaCog />
             </button>
             <button
               className="fm-btn-accent fm-btn-sm"
@@ -1082,8 +1291,24 @@ const PlayerDetail: React.FC = () => {
               disabled={!player.is_online}
               title={t('players.reboot')}
             >
-              <FaSyncAlt className="me-1" />
-              {t('players.reboot')}
+              <FaSyncAlt />
+            </button>
+            {role === 'admin' && player.is_online && (
+              <button
+                className="fm-btn-outline fm-btn-sm"
+                onClick={() => setShowTerminal(!showTerminal)}
+                title={t('terminal.title')}
+              >
+                <FaTerminalIcon />
+              </button>
+            )}
+            <button
+              className="fm-btn-sm"
+              style={{ background: '#dc3545', color: '#fff', border: 'none' }}
+              onClick={handleForget}
+              title={t('players.forget')}
+            >
+              <FaTrash />
             </button>
           </div>
         </div>
@@ -1180,15 +1405,17 @@ const PlayerDetail: React.FC = () => {
               )}
               {/* Playback controls under screenshot */}
               <div className="d-flex justify-content-center gap-2 mt-2">
-                <button
-                  className="fm-btn-accent fm-btn-sm"
-                  onClick={() => handlePlaybackControl('previous')}
-                  disabled={!player.is_online}
-                  title={t('assets.previous')}
-                >
-                  <FaBackward className="me-1" />
-                  {t('assets.previous')}
-                </button>
+                {hasPlaybackControl && (
+                  <button
+                    className="fm-btn-accent fm-btn-sm"
+                    onClick={() => handlePlaybackControl('previous')}
+                    disabled={!player.is_online}
+                    title={t('assets.previous')}
+                  >
+                    <FaBackward className="me-1" />
+                    {t('assets.previous')}
+                  </button>
+                )}
                 <button
                   className="fm-btn-primary fm-btn-sm"
                   onClick={handleScreenshot}
@@ -1202,15 +1429,17 @@ const PlayerDetail: React.FC = () => {
                   )}
                   {t('players.takeScreenshot')}
                 </button>
-                <button
-                  className="fm-btn-accent fm-btn-sm"
-                  onClick={() => handlePlaybackControl('next')}
-                  disabled={!player.is_online}
-                  title={t('assets.next')}
-                >
-                  <FaForward className="me-1" />
-                  {t('assets.next')}
-                </button>
+                {hasPlaybackControl && (
+                  <button
+                    className="fm-btn-accent fm-btn-sm"
+                    onClick={() => handlePlaybackControl('next')}
+                    disabled={!player.is_online}
+                    title={t('assets.next')}
+                  >
+                    <FaForward className="me-1" />
+                    {t('assets.next')}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1222,15 +1451,46 @@ const PlayerDetail: React.FC = () => {
                 </div>
               ) : info ? (
                 <div className="row flex-grow-1 align-content-center" style={{ fontSize: '0.9rem', rowGap: '14px' }}>
-                  {info.anthias_version && (
+                  {info.anthias_version && (() => {
+                    const ver = info.anthias_version
+                    const parts = ver.split('@')
+                    const label = parts[0] // "v1.0.0" or "main"
+                    const sha = parts[1] || ''
+                    const isRelease = label.startsWith('v')
+                    return (
                     <div className="col-sm-6">
                       <div className="d-flex align-items-center gap-2">
                         <FaDesktop className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
                         <span className="fw-semibold">Version:</span>
-                        <span className="text-muted text-truncate">{info.anthias_version}</span>
+                        {isRelease ? (
+                          <span className="badge bg-primary" title={sha ? `SHA: ${sha}` : undefined}>{label}</span>
+                        ) : (
+                          <span className="text-muted text-truncate" style={{ maxWidth: '120px' }}>{ver}</span>
+                        )}
+                        {updateAvailable === true && (
+                          <button
+                            className="btn btn-sm btn-warning d-inline-flex align-items-center gap-1 py-0 px-2"
+                            style={{ fontSize: '0.75rem' }}
+                            onClick={handleUpdate}
+                            disabled={updating}
+                          >
+                            {updating ? (
+                              <span className="spinner-border spinner-border-sm" style={{ width: '0.7rem', height: '0.7rem' }} />
+                            ) : (
+                              <FaDownload style={{ fontSize: '0.65rem' }} />
+                            )}
+                            {updating ? t('players.updating') : t('players.updatePlayer')}
+                          </button>
+                        )}
+                        {updateAvailable === false && (
+                          <FaCheckCircle className="text-success" style={{ fontSize: '12px' }} title={t('players.upToDate')} />
+                        )}
+                        {updateAvailable === null && player?.is_online && updateChecking && (
+                          <span className="spinner-border spinner-border-sm text-muted" style={{ width: '0.7rem', height: '0.7rem' }} />
+                        )}
                       </div>
                     </div>
-                  )}
+                    )})()}
 
                   {info.device_model && (
                     <div className="col-sm-6">
@@ -1336,12 +1596,25 @@ const PlayerDetail: React.FC = () => {
                     </div>
                   )}
 
-                  {info.mac_address && (
+                  {(player.mac_address || info.mac_address) && (
                     <div className="col-sm-6">
                       <div className="d-flex align-items-center gap-2">
                         <FaNetworkWired className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
-                        <span className="fw-semibold">MAC:</span>
-                        <span className="text-muted">{info.mac_address}</span>
+                        <span className="fw-semibold">{t('players.macAddress')}:</span>
+                        <span className="text-muted">{player.mac_address || info.mac_address}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {player.tailscale_ip && (
+                    <div className="col-sm-6">
+                      <div className="d-flex align-items-center gap-2">
+                        <FaShieldAlt className="text-purple" style={{ fontSize: '14px', flexShrink: 0 }} />
+                        <span className="fw-semibold">Tailscale:</span>
+                        <span className="text-muted">{player.tailscale_ip}</span>
+                        {player.tailscale_enabled && (
+                          <span className="badge bg-info" style={{ fontSize: '0.65rem' }}>VPN</span>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1388,6 +1661,83 @@ const PlayerDetail: React.FC = () => {
                       </div>
                     ) : null
                   })()}
+
+                  {/* CEC Monitor Control */}
+                  {cecStatus && (
+                    <div className="col-12 d-flex align-items-center gap-2 mt-1">
+                      <FaDesktop className="text-muted" />
+                      <small className="text-muted fw-semibold">{t('players.monitor')}:</small>
+                      {cecStatus.cec_available ? (
+                        cecStatus.tv_on ? (
+                          <span className="badge bg-success">{t('players.monitorOn')}</span>
+                        ) : (
+                          <span className="badge bg-danger">{t('players.monitorOff')}</span>
+                        )
+                      ) : (
+                        <span className="badge bg-secondary">{t('players.cecNotAvailable')}</span>
+                      )}
+                      <button
+                        className="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-1 py-0 px-2"
+                        disabled={!player.is_online || cecLoading}
+                        onClick={async () => {
+                          setCecLoading(true)
+                          try {
+                            const result = await playersApi.cecStandby(id!)
+                            setCecStatus(result)
+                            if (!result.cec_available && irEnabled && irProtocol && irScancode) {
+                              await playersApi.irTest(id!, irProtocol, irScancode)
+                              Swal.fire({ icon: 'success', title: t('players.monitorStandbySent') + ' (IR)', timer: 1500, showConfirmButton: false })
+                            } else {
+                              Swal.fire({ icon: 'success', title: t('players.monitorStandbySent'), timer: 1500, showConfirmButton: false })
+                            }
+                          } catch { /* silent */ } finally { setCecLoading(false) }
+                        }}
+                      >
+                        <FaPowerOff size={10} /> {t('players.monitorOff')}
+                      </button>
+                      <button
+                        className="btn btn-sm btn-outline-success d-inline-flex align-items-center gap-1 py-0 px-2"
+                        disabled={!player.is_online || cecLoading}
+                        onClick={async () => {
+                          setCecLoading(true)
+                          try {
+                            const result = await playersApi.cecWake(id!)
+                            setCecStatus(result)
+                            if (!result.cec_available && irEnabled && irProtocol && irScancode) {
+                              // CEC unavailable — IR fallback
+                              await playersApi.irTest(id!, irProtocol, irScancode)
+                              Swal.fire({ icon: 'success', title: t('players.monitorWakeSent') + ' (IR)', timer: 1500, showConfirmButton: false })
+                            } else {
+                              Swal.fire({ icon: 'success', title: t('players.monitorWakeSent'), timer: 1500, showConfirmButton: false })
+                            }
+                          } catch { /* silent */ } finally { setCecLoading(false) }
+                        }}
+                      >
+                        <FaDesktop size={10} /> {t('players.monitorOn')}
+                      </button>
+                      {irStatus?.ir_available && irEnabled && irProtocol && irScancode && (
+                        <>
+                          <span className="text-muted mx-1">|</span>
+                          <button
+                            className="btn btn-sm btn-outline-warning d-inline-flex align-items-center gap-1 py-0 px-2"
+                            disabled={!player.is_online || irTesting}
+                            onClick={async () => {
+                              setIrTesting(true)
+                              try {
+                                const result = await playersApi.irTest(id!, irProtocol, irScancode)
+                                if (result.success) {
+                                  Swal.fire({ icon: 'success', title: 'IR Power', timer: 1500, showConfirmButton: false })
+                                }
+                              } catch { /* silent */ } finally { setIrTesting(false) }
+                            }}
+                          >
+                            {irTesting ? <span className="spinner-border spinner-border-sm" style={{ width: 10, height: 10 }} /> : <FaPowerOff size={10} />}
+                            {' '}IR
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p className="text-muted mb-0">
@@ -1433,11 +1783,18 @@ const PlayerDetail: React.FC = () => {
         </div>
       )}
 
-      {/* Schedule Timeline */}
-      {scheduleSlots.length > 0 && <ScheduleTimeline slots={scheduleSlots} />}
+      {/* Terminal — admin only */}
+      {showTerminal && id && (
+        <PlayerTerminal playerId={id} onClose={() => setShowTerminal(false)} />
+      )}
 
-      {/* Schedule Slots */}
-      <PlayerSchedule playerId={id!} isOnline={player.is_online} onScheduleChange={handleScheduleChange} onSlotsLoaded={handleSlotsLoaded} />
+      {/* Schedule Timeline — hidden for standard Anthias players */}
+      {hasSchedule !== false && scheduleSlots.length > 0 && <ScheduleTimeline slots={scheduleSlots} displaySchedule={displaySchedule} />}
+
+      {/* Schedule Slots — hidden for standard Anthias players */}
+      {hasSchedule !== false && (
+        <PlayerSchedule playerId={id!} isOnline={player.is_online} onScheduleChange={handleScheduleChange} onSlotsLoaded={handleSlotsLoaded} />
+      )}
 
       {/* Assets */}
       {assetsLoading ? (
@@ -1682,7 +2039,7 @@ const PlayerDetail: React.FC = () => {
                       key={key}
                       className={`btn btn-sm ${contentFilterType === key ? 'btn-primary' : 'btn-outline-secondary'}`}
                       style={{ borderRadius: '20px', fontSize: '0.78rem', padding: '3px 12px' }}
-                      onClick={() => setContentFilterType(key as any)}
+                      onClick={() => setContentFilterType(key as 'all' | 'video' | 'image' | 'web')}
                     >
                       {icon && <span className="me-1">{icon}</span>}
                       {label}
@@ -2031,7 +2388,7 @@ const PlayerDetail: React.FC = () => {
                             className="form-check-input"
                             type="checkbox"
                             id={`settings-${key}`}
-                            checked={(settingsForm as any)[key]}
+                            checked={settingsForm[key as keyof typeof settingsForm] as boolean}
                             onChange={e => setSettingsForm({ ...settingsForm, [key]: e.target.checked })}
                           />
                           <label className="form-check-label" htmlFor={`settings-${key}`} style={{ fontSize: '0.85rem' }}>
@@ -2145,6 +2502,111 @@ const PlayerDetail: React.FC = () => {
                               </div>
                             )
                           })}
+                        </>
+                      )}
+                    </div>
+
+                    {/* IR Fallback */}
+                    <div className="border rounded px-3 py-2 mt-2">
+                      <div className="d-flex justify-content-between align-items-center mb-1">
+                        <div>
+                          <span className="fw-semibold" style={{ fontSize: '0.85rem' }}>
+                            {t('playerSettings.irFallback')}
+                          </span>
+                          {irStatus && (
+                            <span className={`badge ms-2 ${irStatus.ir_available ? 'bg-success' : 'bg-secondary'}`} style={{ fontSize: '0.65rem' }}>
+                              {irStatus.ir_available ? t('playerSettings.irHardwareOk') : t('playerSettings.irHardwareNA')}
+                            </span>
+                          )}
+                          <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                            {t('playerSettings.irFallbackDesc')}
+                          </div>
+                        </div>
+                        <div className="form-check form-switch mb-0">
+                          <input
+                            className="form-check-input"
+                            type="checkbox"
+                            id="ir-enabled"
+                            checked={irEnabled}
+                            onChange={e => setIrEnabled(e.target.checked)}
+                          />
+                        </div>
+                      </div>
+
+                      {irEnabled && (
+                        <>
+                          <div className="mb-2">
+                            <label className="form-label mb-0" style={{ fontSize: '0.8rem' }}>{t('playerSettings.irPreset')}</label>
+                            <select
+                              className="form-select form-select-sm"
+                              value={irPreset}
+                              onChange={e => {
+                                const key = e.target.value
+                                setIrPreset(key)
+                                if (key !== 'custom' && IR_PRESETS[key]) {
+                                  setIrProtocol(IR_PRESETS[key].protocol)
+                                  setIrScancode(IR_PRESETS[key].scancode)
+                                }
+                              }}
+                            >
+                              <option value="samsung">Samsung</option>
+                              <option value="lg">LG</option>
+                              <option value="sony">Sony</option>
+                              <option value="panasonic">Panasonic</option>
+                              <option value="philips">Philips</option>
+                              <option value="custom">Custom</option>
+                            </select>
+                          </div>
+                          <div className="row g-2 mb-2">
+                            <div className="col-6">
+                              <label className="form-label mb-0" style={{ fontSize: '0.8rem' }}>{t('playerSettings.irProtocol')}</label>
+                              <input
+                                type="text"
+                                className="form-control form-control-sm"
+                                value={irProtocol}
+                                onChange={e => {
+                                  setIrProtocol(e.target.value)
+                                  setIrPreset('custom')
+                                }}
+                              />
+                            </div>
+                            <div className="col-6">
+                              <label className="form-label mb-0" style={{ fontSize: '0.8rem' }}>{t('playerSettings.irScancode')}</label>
+                              <input
+                                type="text"
+                                className="form-control form-control-sm"
+                                value={irScancode}
+                                onChange={e => {
+                                  setIrScancode(e.target.value)
+                                  setIrPreset('custom')
+                                }}
+                              />
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-primary"
+                            disabled={irTesting || !irProtocol || !irScancode || !player?.is_online}
+                            onClick={async () => {
+                              if (!id) return
+                              setIrTesting(true)
+                              try {
+                                const result = await playersApi.irTest(id, irProtocol, irScancode)
+                                if (result.success) {
+                                  Swal.fire({ icon: 'success', title: t('playerSettings.irTestSent'), timer: 1500, showConfirmButton: false })
+                                } else {
+                                  Swal.fire({ icon: 'error', title: t('playerSettings.irTestFailed'), text: result.error || '' })
+                                }
+                              } catch {
+                                Swal.fire({ icon: 'error', title: t('playerSettings.irTestFailed') })
+                              } finally {
+                                setIrTesting(false)
+                              }
+                            }}
+                          >
+                            {irTesting ? <span className="spinner-border spinner-border-sm me-1" /> : null}
+                            {t('playerSettings.irTestButton')}
+                          </button>
                         </>
                       )}
                     </div>

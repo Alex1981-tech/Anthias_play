@@ -14,15 +14,21 @@ from api.views.v2 import (
     AssetsControlViewV2,
     AssetViewV2,
     BackupViewV2,
+    CecStandbyViewV2,
+    CecStatusViewV2,
+    CecWakeViewV2,
     DeviceSettingsViewV2,
     FileAssetViewV2,
     InfoViewV2,
     IntegrationsViewV2,
+    IrStatusViewV2,
+    IrTestViewV2,
     PlaylistOrderViewV2,
     RebootViewV2,
     RecoverViewV2,
     ScreenshotViewV2,
     ShutdownViewV2,
+    UpdateViewV2,
     ViewLogViewV2,
 )
 
@@ -76,9 +82,41 @@ def get_url_patterns():
             name='screenshot_v2',
         ),
         path(
+            'v2/update',
+            UpdateViewV2.as_view(),
+            name='update_v2',
+        ),
+        path(
             'v2/viewlog',
             ViewLogViewV2.as_view(),
             name='viewlog_v2',
+        ),
+        # CEC TV control
+        path(
+            'v2/cec/status',
+            CecStatusViewV2.as_view(),
+            name='cec_status_v2',
+        ),
+        path(
+            'v2/cec/standby',
+            CecStandbyViewV2.as_view(),
+            name='cec_standby_v2',
+        ),
+        path(
+            'v2/cec/wake',
+            CecWakeViewV2.as_view(),
+            name='cec_wake_v2',
+        ),
+        # IR remote control
+        path(
+            'v2/ir/status',
+            IrStatusViewV2.as_view(),
+            name='ir_status_v2',
+        ),
+        path(
+            'v2/ir/test',
+            IrTestViewV2.as_view(),
+            name='ir_test_v2',
         ),
         # Schedule slots
         path(

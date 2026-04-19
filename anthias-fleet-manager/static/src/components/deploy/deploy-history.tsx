@@ -13,17 +13,19 @@ const DeployHistory: React.FC = () => {
   const [pageSize] = useState(50)
   const [loading, setLoading] = useState(true)
   const [trackingInfo, setTrackingInfo] = useState<PlaybackLogResponse['tracking_info']>({})
+  const [assetNames, setAssetNames] = useState<string[]>([])
 
   // Filters
   const [players, setPlayers] = useState<Player[]>([])
   const [selectedPlayer, setSelectedPlayer] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
+  const [content, setContent] = useState('')
 
   // Applied filters (only update on button click)
   const [appliedFilters, setAppliedFilters] = useState<{
-    player: string; date_from: string; date_to: string
-  }>({ player: '', date_from: '', date_to: '' })
+    player: string; date_from: string; date_to: string; content: string
+  }>({ player: '', date_from: '', date_to: '', content: '' })
 
   useEffect(() => {
     playersApi.list().then(setPlayers).catch(() => {})
@@ -36,12 +38,14 @@ const DeployHistory: React.FC = () => {
         player: appliedFilters.player || undefined,
         date_from: appliedFilters.date_from || undefined,
         date_to: appliedFilters.date_to || undefined,
+        content: appliedFilters.content || undefined,
         page,
         page_size: pageSize,
       })
       setEntries(data.results)
       setTotal(data.total)
       setTrackingInfo(data.tracking_info)
+      if (data.asset_names) setAssetNames(data.asset_names)
     } catch {
       setEntries([])
       setTotal(0)
@@ -59,7 +63,8 @@ const DeployHistory: React.FC = () => {
     setAppliedFilters({
       player: selectedPlayer,
       date_from: dateFrom ? new Date(dateFrom).toISOString() : '',
-      date_to: dateTo ? new Date(dateTo + 'T23:59:59').toISOString() : '',
+      date_to: dateTo ? new Date(dateTo).toISOString() : '',
+      content,
     })
   }
 
@@ -126,25 +131,38 @@ const DeployHistory: React.FC = () => {
                 ))}
               </select>
             </div>
-            <div className="col-md-3">
+            <div className="col-md-2">
               <label className="form-label small text-muted">{t('history.dateFrom')}</label>
               <input
-                type="date"
+                type="datetime-local"
                 className="form-control"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
               />
             </div>
-            <div className="col-md-3">
+            <div className="col-md-2">
               <label className="form-label small text-muted">{t('history.dateTo')}</label>
               <input
-                type="date"
+                type="datetime-local"
                 className="form-control"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
               />
             </div>
             <div className="col-md-3">
+              <label className="form-label small text-muted">{t('history.filterByContent')}</label>
+              <select
+                className="form-select"
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+              >
+                <option value="">{t('common.all')}</option>
+                {assetNames.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="col-md-2">
               <button className="fm-btn-primary w-100" onClick={handleFilter}>
                 <FaFilter className="me-1" />
                 {t('history.filter')}

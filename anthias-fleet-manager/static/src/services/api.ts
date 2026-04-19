@@ -1,4 +1,4 @@
-import type { Player, Group, PlayerInfo, PlayerAsset, DeployTask, MediaFile, MediaFolder, PlaybackLogResponse, PlaybackStatsResponse, ScheduleSlot, ScheduleSlotItem, ScheduleStatus, CctvConfig } from '@/types'
+import type { Player, Group, PlayerInfo, PlayerAsset, DeployTask, MediaFile, MediaFolder, PlaybackLogResponse, PlaybackStatsResponse, ScheduleSlot, ScheduleSlotItem, ScheduleStatus, CctvConfig, CecStatus, IrStatus, PlayerUpdateCheckResult, ProvisionTask, ServerTelemetry, TailscaleSettings, User, AuditLogResponse, BulkProvisionTask } from '@/types'
 
 const BASE_URL = '/api'
 
@@ -7,10 +7,10 @@ function getCsrfToken(): string {
   return match ? match[1] : ''
 }
 
-async function apiRequest<T = any>(
+async function apiRequest<T = unknown>(
   method: string,
   url: string,
-  data?: Record<string, any> | FormData,
+  data?: Record<string, unknown> | FormData,
 ): Promise<T> {
   const headers: Record<string, string> = {
     'X-CSRFToken': getCsrfToken(),
@@ -35,7 +35,9 @@ async function apiRequest<T = any>(
 
   if (!response.ok) {
     if (response.status === 403 && !url.startsWith('/auth/')) {
-      window.location.href = '/login'
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
       throw new Error('Authentication required')
     }
     let errorMessage = `HTTP ${response.status}`
@@ -92,32 +94,36 @@ export const players = {
     return apiRequest<PlayerAsset[]>('GET', `/players/${id}/assets/`)
   },
 
-  updateAsset(playerId: string, assetId: string, data: Partial<PlayerAsset>): Promise<any> {
+  updateAsset(playerId: string, assetId: string, data: Partial<PlayerAsset>): Promise<PlayerAsset> {
     return apiRequest('PATCH', `/players/${playerId}/asset-update/`, { asset_id: assetId, ...data })
   },
 
-  deleteAsset(playerId: string, assetId: string): Promise<any> {
+  deleteAsset(playerId: string, assetId: string): Promise<{ success: boolean }> {
     return apiRequest('POST', `/players/${playerId}/asset-delete/`, { asset_id: assetId })
   },
 
-  createAsset(playerId: string, data: Record<string, any>): Promise<any> {
+  createAsset(playerId: string, data: Record<string, unknown>): Promise<PlayerAsset> {
     return apiRequest('POST', `/players/${playerId}/asset-create/`, data)
   },
 
-  deployContent(playerId: string, mediaFileId: string, overrides?: Record<string, any>): Promise<any> {
+  deployContent(playerId: string, mediaFileId: string, overrides?: Record<string, unknown>): Promise<PlayerAsset> {
     return apiRequest('POST', `/players/${playerId}/asset-upload/`, { media_file_id: mediaFileId, ...overrides })
   },
 
-  getSettings(id: string): Promise<Record<string, any>> {
+  getSettings(id: string): Promise<Record<string, unknown>> {
     return apiRequest('GET', `/players/${id}/device-settings/`)
   },
 
-  saveSettings(id: string, data: Record<string, any>): Promise<any> {
+  saveSettings(id: string, data: Record<string, unknown>): Promise<Record<string, unknown>> {
     return apiRequest('PATCH', `/players/${id}/device-settings/`, data)
   },
 
   playbackControl(id: string, command: 'next' | 'previous'): Promise<{ success: boolean }> {
     return apiRequest('POST', `/players/${id}/playback-control/`, { command })
+  },
+
+  nowPlaying(id: string): Promise<{ asset_id: string; asset_name: string; mimetype: string; started_at: string } | null> {
+    return apiRequest('GET', `/players/${id}/now-playing/`)
   },
 
   reboot(id: string): Promise<{ success: boolean }> {
@@ -146,6 +152,34 @@ export const players = {
       if (!res.ok) throw new Error('Screenshot failed')
       return res.blob()
     }).then((blob) => URL.createObjectURL(blob))
+  },
+
+  updateCheck(id: string): Promise<PlayerUpdateCheckResult> {
+    return apiRequest<PlayerUpdateCheckResult>('GET', `/players/${id}/update-check/`)
+  },
+
+  triggerUpdate(id: string): Promise<{ success: boolean }> {
+    return apiRequest<{ success: boolean }>('POST', `/players/${id}/update/`)
+  },
+
+  getCecStatus(id: string): Promise<CecStatus> {
+    return apiRequest<CecStatus>('GET', `/players/${id}/cec-status/`)
+  },
+
+  cecStandby(id: string): Promise<CecStatus> {
+    return apiRequest<CecStatus>('POST', `/players/${id}/cec-standby/`)
+  },
+
+  cecWake(id: string): Promise<CecStatus> {
+    return apiRequest<CecStatus>('POST', `/players/${id}/cec-wake/`)
+  },
+
+  getIrStatus(id: string): Promise<IrStatus> {
+    return apiRequest<IrStatus>('GET', `/players/${id}/ir-status/`)
+  },
+
+  irTest(id: string, protocol: string, scancode: string): Promise<{ success: boolean; error?: string }> {
+    return apiRequest<{ success: boolean; error?: string }>('POST', `/players/${id}/ir-test/`, { protocol, scancode })
   },
 }
 
@@ -178,7 +212,7 @@ export const schedule = {
     return apiRequest('POST', `/players/${playerId}/schedule-slot-item-remove/`, { slot_id: slotId, item_id: itemId })
   },
 
-  updateItem(playerId: string, slotId: string, itemId: string, data: { duration_override?: number | null }): Promise<{ success: boolean; item: ScheduleSlotItem }> {
+  updateItem(playerId: string, slotId: string, itemId: string, data: { duration_override?: number | null; volume?: number | null; mute?: boolean }): Promise<{ success: boolean; item: ScheduleSlotItem }> {
     return apiRequest('PUT', `/players/${playerId}/schedule-slot-item-update/`, { slot_id: slotId, item_id: itemId, ...data })
   },
 
@@ -357,11 +391,11 @@ export const cctv = {
     return apiRequest<CctvConfig>('GET', `/cctv/${id}/`)
   },
 
-  create(data: Record<string, any>): Promise<CctvConfig> {
+  create(data: Record<string, unknown>): Promise<CctvConfig> {
     return apiRequest<CctvConfig>('POST', '/cctv/', data)
   },
 
-  update(id: string, data: Record<string, any>): Promise<CctvConfig> {
+  update(id: string, data: Record<string, unknown>): Promise<CctvConfig> {
     return apiRequest<CctvConfig>('PUT', `/cctv/${id}/`, data)
   },
 
@@ -383,6 +417,20 @@ export const cctv = {
 
   requestStart(id: string): Promise<{ success: boolean; status: string }> {
     return apiRequest('POST', `/cctv/${id}/request-start/`)
+  },
+}
+
+export const provision = {
+  create(data: { ip_address: string; ssh_user?: string; ssh_password: string; ssh_port?: number; player_name?: string }): Promise<ProvisionTask> {
+    return apiRequest<ProvisionTask>('POST', '/provision/', data)
+  },
+
+  get(taskId: string): Promise<ProvisionTask> {
+    return apiRequest<ProvisionTask>('GET', `/provision/${taskId}/`)
+  },
+
+  retry(taskId: string, sshPassword: string): Promise<ProvisionTask> {
+    return apiRequest<ProvisionTask>('POST', `/provision/${taskId}/retry/`, { ssh_password: sshPassword })
   },
 }
 
@@ -413,5 +461,68 @@ export const system = {
 
   updateSettings(data: { auto_update: boolean }): Promise<{ auto_update: boolean }> {
     return apiRequest('PATCH', '/system/settings/', data)
+  },
+
+  getTailscale(): Promise<TailscaleSettings> {
+    return apiRequest<TailscaleSettings>('GET', '/system/tailscale/')
+  },
+
+  updateTailscale(data: Record<string, unknown>): Promise<TailscaleSettings> {
+    return apiRequest<TailscaleSettings>('PATCH', '/system/tailscale/', data)
+  },
+
+  getTelemetry(): Promise<ServerTelemetry> {
+    return apiRequest<ServerTelemetry>('GET', '/system/telemetry/')
+  },
+}
+
+export const users = {
+  list(): Promise<User[]> {
+    return apiRequest<User[]>('GET', '/users/')
+  },
+
+  me(): Promise<User> {
+    return apiRequest<User>('GET', '/users/me/')
+  },
+
+  create(data: { username: string; email?: string; password: string; role: string; first_name?: string; last_name?: string }): Promise<User> {
+    return apiRequest<User>('POST', '/users/', data)
+  },
+
+  update(id: number, data: Partial<User> & { password?: string; role?: string }): Promise<User> {
+    return apiRequest<User>('PATCH', `/users/${id}/`, data)
+  },
+
+  delete(id: number): Promise<void> {
+    return apiRequest<void>('DELETE', `/users/${id}/`)
+  },
+}
+
+export const audit = {
+  list(params: { user?: string; action?: string; target_type?: string; from?: string; to?: string; page?: number; page_size?: number } = {}): Promise<AuditLogResponse> {
+    const searchParams = new URLSearchParams()
+    Object.entries(params).forEach(([key, val]) => {
+      if (val !== undefined && val !== '') searchParams.set(key, String(val))
+    })
+    const qs = searchParams.toString()
+    return apiRequest<AuditLogResponse>('GET', `/audit/${qs ? '?' + qs : ''}`)
+  },
+}
+
+export const bulkProvision = {
+  scan(data: { method: string; start_ip?: string; end_ip?: string; ips?: string[] }): Promise<{ method: string; discovered_ips: string[]; count: number }> {
+    return apiRequest('POST', '/bulk-provision/scan/', data)
+  },
+
+  start(data: { ips: string[]; ssh_user?: string; ssh_password: string; scan_method?: string }): Promise<BulkProvisionTask> {
+    return apiRequest<BulkProvisionTask>('POST', '/bulk-provision/start/', data)
+  },
+
+  get(taskId: string): Promise<BulkProvisionTask> {
+    return apiRequest<BulkProvisionTask>('GET', `/bulk-provision/${taskId}/`)
+  },
+
+  list(): Promise<BulkProvisionTask[]> {
+    return apiRequest<BulkProvisionTask[]>('GET', '/bulk-provision/')
   },
 }

@@ -1,15 +1,20 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, { useState, useEffect, useRef, useCallback, useContext } from 'react'
 import { useTranslation } from 'react-i18next'
-import { FaCog, FaCopy, FaCheck, FaSave, FaSync, FaDownload } from 'react-icons/fa'
+import { Link } from 'react-router-dom'
+import { FaCog, FaCopy, FaCheck, FaSave, FaSync, FaDownload, FaShieldAlt, FaEye, FaEyeSlash, FaUsers, FaHistory } from 'react-icons/fa'
 import Swal from 'sweetalert2'
 import { pushLanguageToPlayers, system } from '@/services/api'
+import type { TailscaleSettings } from '@/types'
 import { APP_VERSION } from '../../changelog'
+import { RoleContext } from '@/components/app'
+import UsersSettings from './users-settings'
 
 const UPDATE_POLL_INTERVAL = 5000 // 5s
 const UPDATE_TIMEOUT = 120000 // 120s
 
 const Settings: React.FC = () => {
   const { t, i18n } = useTranslation()
+  const role = useContext(RoleContext)
 
   const [pollInterval, setPollInterval] = useState(
     localStorage.getItem('fm_poll_interval') || '60',
@@ -32,6 +37,14 @@ const Settings: React.FC = () => {
   const [checking, setChecking] = useState(false)
   const [updating, setUpdating] = useState(false)
   const [autoUpdate, setAutoUpdate] = useState(true)
+
+  // Tailscale state
+  const [tsSettings, setTsSettings] = useState<TailscaleSettings | null>(null)
+  const [tsEnabled, setTsEnabled] = useState(false)
+  const [tsAuthKey, setTsAuthKey] = useState('')
+  const [tsFmIp, setTsFmIp] = useState('')
+  const [tsShowKey, setTsShowKey] = useState(false)
+  const [tsSaving, setTsSaving] = useState(false)
 
   // Post-update polling state
   const [updatePolling, setUpdatePolling] = useState(false)
@@ -89,6 +102,12 @@ const Settings: React.FC = () => {
     system.getSettings().then((res) => {
       setAutoUpdate(res.auto_update)
     }).catch(() => {})
+
+    system.getTailscale().then((res) => {
+      setTsSettings(res)
+      setTsEnabled(res.tailscale_enabled)
+      setTsFmIp(res.fm_tailscale_ip || '')
+    }).catch(() => {})
   }, [])
 
   const handleCheckUpdate = () => {
@@ -131,6 +150,30 @@ const Settings: React.FC = () => {
     })
   }
 
+  const handleTailscaleSave = () => {
+    setTsSaving(true)
+    const data: Record<string, unknown> = {
+      tailscale_enabled: tsEnabled,
+      fm_tailscale_ip: tsFmIp,
+    }
+    if (tsAuthKey) {
+      data.authkey = tsAuthKey
+    }
+    system.updateTailscale(data).then((res) => {
+      setTsSettings(res)
+      setTsAuthKey('')
+      Swal.fire({
+        icon: 'success',
+        title: t('common.success'),
+        text: t('tailscale.saved'),
+        timer: 1500,
+        showConfirmButton: false,
+      })
+    }).catch(() => {
+      Swal.fire({ icon: 'error', title: t('common.error'), text: t('tailscale.saveFailed') })
+    }).finally(() => setTsSaving(false))
+  }
+
   const handleAutoUpdateToggle = (value: boolean) => {
     setAutoUpdate(value)
     system.updateSettings({ auto_update: value }).catch(() => {
@@ -169,42 +212,39 @@ const Settings: React.FC = () => {
         </div>
       </div>
 
-      <div className="row g-4">
-        <div className="col-lg-8">
-          <div className="fm-card fm-card-accent">
-            <div className="fm-card-header">
-              <h5 className="card-title">{t('settings.general')}</h5>
+      <div className="row g-3">
+        {/* General Settings */}
+        <div className="col-lg-6">
+          <div className="fm-card fm-card-accent h-100">
+            <div className="fm-card-header py-2">
+              <h5 className="card-title mb-0">{t('settings.general')}</h5>
             </div>
-            <div className="fm-card-body">
-              {/* Poll interval */}
-              <div className="mb-4">
-                <label className="form-label fw-semibold">
+            <div className="fm-card-body py-3">
+              <div className="mb-3">
+                <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>
                   {t('settings.pollInterval')}
                 </label>
                 <select
-                  className="form-select"
+                  className="form-select form-select-sm"
                   value={pollInterval}
                   onChange={(e) => setPollInterval(e.target.value)}
-                  style={{ maxWidth: '300px' }}
                 >
                   <option value="30">30 {t('settings.seconds')}</option>
                   <option value="60">1 {t('settings.minute')}</option>
                   <option value="120">2 {t('settings.minutes')}</option>
                   <option value="300">5 {t('settings.minutes')}</option>
                 </select>
-                <div className="form-text">{t('settings.pollIntervalDesc')}</div>
+                <div className="form-text" style={{ fontSize: '0.75rem' }}>{t('settings.pollIntervalDesc')}</div>
               </div>
 
-              {/* Language */}
-              <div className="mb-4">
-                <label className="form-label fw-semibold">
+              <div className="mb-3">
+                <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>
                   {t('settings.language')}
                 </label>
                 <select
-                  className="form-select"
+                  className="form-select form-select-sm"
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
-                  style={{ maxWidth: '300px' }}
                 >
                   <option value="en">English</option>
                   <option value="uk">Українська</option>
@@ -214,9 +254,8 @@ const Settings: React.FC = () => {
                 </select>
               </div>
 
-              {/* Theme */}
-              <div className="mb-4">
-                <label className="form-label fw-semibold">
+              <div className="mb-3">
+                <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>
                   {t('settings.theme')}
                 </label>
                 <div className="d-flex gap-3">
@@ -251,47 +290,48 @@ const Settings: React.FC = () => {
                 </div>
               </div>
 
-              <button className="fm-btn-primary" onClick={handleSave}>
+              <button className="fm-btn-primary btn-sm" onClick={handleSave}>
                 <FaSave />
                 {t('common.save')}
               </button>
             </div>
           </div>
+        </div>
 
-          {/* Auto-Registration */}
-          <div className="fm-card fm-card-accent mt-4">
-            <div className="fm-card-header">
-              <h5 className="card-title">{t('settings.autoRegistration')}</h5>
+        {/* Auto-Registration */}
+        <div className="col-lg-6">
+          <div className="fm-card fm-card-accent h-100">
+            <div className="fm-card-header py-2">
+              <h5 className="card-title mb-0">{t('settings.autoRegistration')}</h5>
             </div>
-            <div className="fm-card-body">
-              <p className="form-text mb-3">{t('settings.autoRegistrationDesc')}</p>
+            <div className="fm-card-body py-3">
+              <p className="form-text mb-2" style={{ fontSize: '0.8rem' }}>{t('settings.autoRegistrationDesc')}</p>
 
-              <div className="mb-3">
-                <label className="form-label fw-semibold">
+              <div className="mb-2">
+                <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>
                   {t('settings.serverUrl')}
                 </label>
                 <input
                   type="text"
-                  className="form-control"
+                  className="form-control form-control-sm"
                   value={serverUrl}
                   onChange={(e) => setServerUrl(e.target.value)}
-                  style={{ maxWidth: '400px' }}
                 />
               </div>
 
-              <div className="mb-3">
-                <label className="form-label fw-semibold">
+              <div>
+                <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>
                   {t('settings.installCommand')}
                 </label>
                 <div className="position-relative">
                   <pre
-                    className="bg-dark text-light p-3 rounded"
-                    style={{ fontSize: '0.85rem', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}
+                    className="bg-dark text-light p-2 rounded"
+                    style={{ fontSize: '0.75rem', whiteSpace: 'pre-wrap', wordBreak: 'break-all', marginBottom: 0 }}
                   >
                     {`curl -sSL ${serverUrl}/api/players/install-phonehome/?server=${encodeURIComponent(serverUrl)} | sudo bash`}
                   </pre>
                   <button
-                    className={`btn btn-sm position-absolute top-0 end-0 m-2 ${copied ? 'btn-success' : 'btn-outline-light'}`}
+                    className={`btn btn-sm position-absolute top-0 end-0 m-1 ${copied ? 'btn-success' : 'btn-outline-light'}`}
                     onClick={() => {
                       const cmd = `curl -sSL ${serverUrl}/api/players/install-phonehome/?server=${encodeURIComponent(serverUrl)} | sudo bash`
                       navigator.clipboard.writeText(cmd)
@@ -305,33 +345,122 @@ const Settings: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
 
-          {/* Updates */}
-          <div className="fm-card fm-card-accent mt-4">
-            <div className="fm-card-header">
-              <h5 className="card-title">{t('updates.title')}</h5>
+        {/* Tailscale VPN */}
+        <div className="col-lg-6">
+          <div className="fm-card fm-card-accent h-100">
+            <div className="fm-card-header py-2">
+              <h5 className="card-title mb-0">
+                <FaShieldAlt className="me-2" />
+                {t('tailscale.title')}
+              </h5>
             </div>
-            <div className="fm-card-body">
-              {/* Current version info */}
-              <div className="mb-3">
-                <span className="fw-semibold">{t('updates.currentVersion')}: </span>
-                <span className="badge bg-primary">v{APP_VERSION}</span>
-                {buildDate && buildDate !== 'unknown' && (
-                  <span className="text-muted ms-2">
-                    {t('updates.buildDate')}: {new Date(buildDate).toLocaleString()}
-                  </span>
+            <div className="fm-card-body py-3">
+              <p className="form-text mb-2" style={{ fontSize: '0.8rem' }}>{t('tailscale.description')}</p>
+
+              <div className="form-check form-switch mb-2">
+                <input
+                  className="form-check-input"
+                  type="checkbox"
+                  id="ts-enable"
+                  checked={tsEnabled}
+                  onChange={(e) => setTsEnabled(e.target.checked)}
+                />
+                <label className="form-check-label fw-semibold" htmlFor="ts-enable">
+                  {t('tailscale.enable')}
+                </label>
+              </div>
+
+              {tsSettings && (
+                <div className="mb-2">
+                  <span className="fw-semibold" style={{ fontSize: '0.85rem' }}>{t('tailscale.status')}: </span>
+                  {tsSettings.status === 'connected' ? (
+                    <span className="badge bg-success">{t('tailscale.connected')}</span>
+                  ) : tsSettings.status === 'disconnected' ? (
+                    <span className="badge bg-warning text-dark">{t('tailscale.disconnected')}</span>
+                  ) : (
+                    <span className="badge bg-secondary">{t('tailscale.notInstalled')}</span>
+                  )}
+                </div>
+              )}
+
+              <div className="mb-2">
+                <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>{t('tailscale.fmIp')}</label>
+                <input
+                  type="text"
+                  className="form-control form-control-sm"
+                  value={tsFmIp}
+                  onChange={(e) => setTsFmIp(e.target.value)}
+                  placeholder={tsSettings?.detected_ip || '100.x.x.x'}
+                />
+                {tsSettings?.detected_ip && (
+                  <div className="form-text" style={{ fontSize: '0.75rem' }}>
+                    {t('tailscale.detectedIp')}: {tsSettings.detected_ip}
+                  </div>
                 )}
               </div>
 
-              {/* Update status */}
+              <div className="mb-3">
+                <label className="form-label fw-semibold mb-1" style={{ fontSize: '0.85rem' }}>{t('tailscale.authKey')}</label>
+                <div className="input-group input-group-sm">
+                  <input
+                    type={tsShowKey ? 'text' : 'password'}
+                    className="form-control"
+                    value={tsAuthKey}
+                    onChange={(e) => setTsAuthKey(e.target.value)}
+                    placeholder={tsSettings?.has_authkey ? '••••••••' : t('tailscale.authKeyPlaceholder')}
+                  />
+                  <button
+                    className="btn btn-outline-secondary"
+                    type="button"
+                    onClick={() => setTsShowKey(!tsShowKey)}
+                  >
+                    {tsShowKey ? <FaEyeSlash /> : <FaEye />}
+                  </button>
+                </div>
+                {tsSettings?.has_authkey && !tsAuthKey && (
+                  <div className="form-text text-success" style={{ fontSize: '0.75rem' }}>{t('tailscale.authKeySet')}</div>
+                )}
+              </div>
+
+              <button
+                className="fm-btn-primary btn-sm"
+                onClick={handleTailscaleSave}
+                disabled={tsSaving}
+              >
+                <FaSave />
+                {tsSaving ? t('common.loading') : t('common.save')}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Updates */}
+        <div className="col-lg-6">
+          <div className="fm-card fm-card-accent h-100">
+            <div className="fm-card-header py-2">
+              <h5 className="card-title mb-0">{t('updates.title')}</h5>
+            </div>
+            <div className="fm-card-body py-3">
+              <div className="mb-2">
+                <span className="fw-semibold" style={{ fontSize: '0.85rem' }}>{t('updates.currentVersion')}: </span>
+                <span className="badge bg-primary">v{APP_VERSION}</span>
+                {buildDate && buildDate !== 'unknown' && (
+                  <div className="text-muted mt-1" style={{ fontSize: '0.75rem' }}>
+                    {t('updates.buildDate')}: {new Date(buildDate).toLocaleString()}
+                  </div>
+                )}
+              </div>
+
               {updateInfo && !updateInfo.error && !updateInfo.update_available && (
-                <div className="alert alert-success py-2 mb-3">
+                <div className="alert alert-success py-1 px-2 mb-2" style={{ fontSize: '0.8rem' }}>
                   {t('updates.upToDate')}
                 </div>
               )}
 
               {updateInfo?.update_available && (
-                <div className="alert alert-warning py-2 mb-3">
+                <div className="alert alert-warning py-1 px-2 mb-2" style={{ fontSize: '0.8rem' }}>
                   {t('updates.newVersion')}: <strong>v{updateInfo.latest_version}</strong>
                   {updateInfo.release_url && (
                     <> &mdash; <a href={updateInfo.release_url} target="_blank" rel="noopener noreferrer">{t('updates.releaseNotes')}</a></>
@@ -340,15 +469,14 @@ const Settings: React.FC = () => {
               )}
 
               {updateInfo?.error && (
-                <div className="alert alert-danger py-2 mb-3">
+                <div className="alert alert-danger py-1 px-2 mb-2" style={{ fontSize: '0.8rem' }}>
                   {updateInfo.error}
                 </div>
               )}
 
-              {/* Action buttons */}
-              <div className="d-flex gap-2 mb-4">
+              <div className="d-flex gap-2 mb-3">
                 <button
-                  className="fm-btn-outline"
+                  className="fm-btn-outline btn-sm"
                   onClick={handleCheckUpdate}
                   disabled={checking}
                 >
@@ -358,7 +486,7 @@ const Settings: React.FC = () => {
 
                 {updateInfo?.update_available && (
                   <button
-                    className="fm-btn-primary"
+                    className="fm-btn-primary btn-sm"
                     onClick={handleTriggerUpdate}
                     disabled={updating}
                   >
@@ -368,7 +496,6 @@ const Settings: React.FC = () => {
                 )}
               </div>
 
-              {/* Auto-update toggle */}
               <div className="form-check form-switch">
                 <input
                   className="form-check-input"
@@ -380,12 +507,40 @@ const Settings: React.FC = () => {
                 <label className="form-check-label fw-semibold" htmlFor="auto-update-toggle">
                   {t('updates.autoUpdate')}
                 </label>
-                <div className="form-text">{t('updates.autoUpdateDesc')}</div>
+                <div className="form-text" style={{ fontSize: '0.75rem' }}>{t('updates.autoUpdateDesc')}</div>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Users Management — admin only */}
+      {role === 'admin' && (
+        <div className="row g-3 mt-1">
+          <div className="col-12">
+            <UsersSettings />
+          </div>
+        </div>
+      )}
+
+      {/* Audit Log link — admin only */}
+      {role === 'admin' && (
+        <div className="row g-3 mt-1">
+          <div className="col-12">
+            <div className="fm-card fm-card-accent">
+              <div className="fm-card-header py-2 d-flex justify-content-between align-items-center">
+                <h5 className="card-title mb-0">
+                  <FaHistory className="me-2" />
+                  {t('audit.title')}
+                </h5>
+                <Link to="/audit" className="fm-btn-outline btn-sm">
+                  {t('audit.viewAll')}
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Post-update polling overlay */}
       {(updatePolling || updateTimedOut) && (

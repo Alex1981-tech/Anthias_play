@@ -16,6 +16,7 @@ if not SECRET_KEY:
 ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', 'localhost,127.0.0.1' if not DEBUG else '*').split(',')
 
 INSTALLED_APPS = [
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -23,8 +24,10 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    'rest_framework.authtoken',
     'corsheaders',
     'django_celery_beat',
+    'channels',
     'players',
     'deploy',
 ]
@@ -60,6 +63,16 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'fleet_manager.wsgi.application'
+ASGI_APPLICATION = 'fleet_manager.asgi.application'
+
+CHANNEL_LAYERS = {
+    'default': {
+        'BACKEND': 'channels_redis.core.RedisChannelLayer',
+        'CONFIG': {
+            'hosts': [os.environ.get('CELERY_BROKER_URL', 'redis://localhost:6379/0')],
+        },
+    },
+}
 
 if os.environ.get('DATABASE_URL') or os.environ.get('DB_ENGINE', '').startswith('django.db.backends.postgresql'):
     DATABASES = {
@@ -135,10 +148,19 @@ CSRF_TRUSTED_ORIGINS = [
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
         'rest_framework.authentication.SessionAuthentication',
+        'rest_framework.authentication.TokenAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '30/minute',
+        'user': '300/minute',
+    },
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 100,
 }
@@ -166,8 +188,35 @@ CELERY_TASK_ROUTES = {
 PLAYER_POLL_INTERVAL = int(os.environ.get('PLAYER_POLL_INTERVAL', '60'))
 PLAYER_REQUEST_TIMEOUT = int(os.environ.get('PLAYER_REQUEST_TIMEOUT', '10'))
 
+# Shared secret for player phone-home registration (empty = open mode)
+PLAYER_REGISTER_TOKEN = os.environ.get('PLAYER_REGISTER_TOKEN', '')
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# App version (set via Docker build args)
-APP_VERSION = os.environ.get('APP_VERSION', 'dev')
+# App version (set via Docker build args, fallback to changelog.ts)
+APP_VERSION = os.environ.get('APP_VERSION', '').strip()
+if not APP_VERSION or APP_VERSION == 'dev':
+    try:
+        import re as _re
+        _changelog_path = os.path.join(BASE_DIR, 'static', 'src', 'changelog.ts')
+        with open(_changelog_path) as _f:
+            _m = _re.search(r"APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", _f.read())
+            if _m:
+                APP_VERSION = _m.group(1)
+            else:
+                APP_VERSION = 'dev'
+    except Exception:
+        APP_VERSION = 'dev'
 BUILD_DATE = os.environ.get('BUILD_DATE', 'unknown')
+
+# ---------- Production security (when behind Cloudflare / reverse proxy) ----------
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = 'Lax'
+    SESSION_COOKIE_AGE = 28800  # 8 hours
+    CSRF_COOKIE_SECURE = True
+    CSRF_COOKIE_SAMESITE = 'Lax'
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    X_FRAME_OPTIONS = 'SAMEORIGIN'
